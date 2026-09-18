@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": true,
+    "sourceMap": true,
+    "incremental": false
+  },
+  "include": [
+    "src/domain/**/*.ts",
+    "src/adapters/random/**/*.ts",
+    "src/application/**/*.ts",
+    "src/storage/**/*.ts",
+    "src/server/codec.ts",
+    "src/server/persistence.ts",
+    "src/components/prompts/model.ts",
+    "src/server/**/*.ts"
+  ]
+}

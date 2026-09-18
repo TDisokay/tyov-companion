@@ -1,0 +1,253 @@
+import { z } from "zod";
+import type { GameSnapshot, SoloSave } from "../domain/types.ts";
+import {
+  validateMemoryState,
+  validateCatalog,
+} from "../domain/engine/index.ts";
+const id = z.string().uuid(),
+  text = z.string().max(20000),
+  date = z.string().datetime({ offset: true }),
+  state = z.enum(["active", "lost"]);
+const base = { id, gameId: id },
+  owned = { ...base, vampireId: id };
+const list = <T extends z.ZodType>(schema: T) => z.array(schema).max(20000);
+const snapshot = z.object({
+  game: z
+    .object({
+      ...base,
+      mode: z.enum(["solo", "epistolary", "live"]),
+      status: z.enum(["creation", "playing", "ended"]),
+      revision: z.string().regex(/^\d+$/),
+      title: text,
+      chronology: text,
+      region: text,
+      rules: z.object({
+        source: z.literal("TYOV-1.04"),
+        dice: z.enum(["d10-d6", "2d10-d6"]),
+        promptScope: z.enum(["game", "vampire"]),
+        allowTheft: z.boolean(),
+        diaryCapacity: z.literal(4),
+        startPrompt: z.literal(1),
+        belowFirst: z.literal("clamp-to-first"),
+        beyondLast: z.literal("require-ending"),
+      }),
+    })
+    .omit({ gameId: true }),
+  vampires: list(
+    z.object({
+      ...base,
+      playerId: id.nullable(),
+      name: text,
+      origin: text,
+      chronology: text,
+      status: z.enum(["creation", "playing", "ended"]),
+      currentPrompt: z.number().int().positive(),
+      endingReason: text.nullable(),
+    }),
+  ),
+  skills: list(
+    z.object({ ...owned, description: text, checked: z.boolean(), state }),
+  ),
+  marks: list(
+    z.object({ ...owned, description: text, concealment: text, state }),
+  ),
+  resources: list(
+    z.object({
+      ...base,
+      holderId: id,
+      description: text,
+      stationary: z.boolean(),
+      kind: z.enum(["ordinary", "diary", "memory_container"]),
+      state,
+      memoryCapacity: z.number().int().positive().nullable(),
+      ruleReference: text.nullable(),
+    }),
+  ),
+  characters: list(
+    z.object({
+      ...base,
+      name: text,
+      description: text,
+      mortality: z.enum(["mortal", "immortal"]),
+      status: z.enum(["alive", "dead", "lost", "converted"]),
+      representsVampireId: id.nullable(),
+      createdByVampireId: id,
+    }),
+  ),
+  relationships: list(
+    z.object({ gameId: id, characterId: id, vampireId: id, description: text }),
+  ),
+  slots: list(
+    z.object({
+      ...owned,
+      ordinal: z.number().int().positive(),
+      active: z.boolean(),
+      experienceCapacity: z.number().int().positive(),
+      restriction: text.nullable(),
+      ruleReference: text.nullable(),
+    }),
+  ),
+  memories: list(
+    z.object({
+      ...owned,
+      theme: text,
+      location: z.enum(["mind", "diary", "permanent", "forgotten"]),
+      slotId: id.nullable(),
+      containerId: id.nullable(),
+      everDiary: z.boolean(),
+      experienceCapacity: z.number().int().positive(),
+      ruleReference: text.nullable(),
+      createdAt: date,
+    }),
+  ),
+  experiences: list(
+    z.object({
+      ...owned,
+      memoryId: id,
+      ordinal: z.number().int().positive(),
+      text,
+      state,
+      createdAt: date,
+    }),
+  ),
+  prompts: list(
+    z.object({
+      gameId: id,
+      number: z.number().int().positive(),
+      variant: text,
+      entryCount: z.number().int().positive(),
+      sourceReference: text,
+    }),
+  ),
+  resolutions: list(
+    z.object({
+      ...owned,
+      prompt: z.object({
+        number: z.number().int().positive(),
+        tier: z.number().int().positive(),
+      }),
+      scopeKey: id,
+      status: z.enum(["reserved", "resolved", "cancelled"]),
+      roll: z
+        .union([
+          z.object({
+            kind: z.literal("d10-d6"),
+            d10: z.number().int().min(1).max(10),
+            d6: z.number().int().min(1).max(6),
+          }),
+          z.object({
+            kind: z.literal("2d10-d6"),
+            d10: z.number().int().min(1).max(10),
+            d10Extra: z.number().int().min(1).max(10),
+            d6: z.number().int().min(1).max(6),
+          }),
+        ])
+        .nullable(),
+      startPrompt: z.number().int().positive(),
+      resolvedAt: date.nullable(),
+    }),
+  ),
+  journal: list(
+    z.object({
+      ...owned,
+      resolutionId: id.nullable(),
+      format: z.enum(["journal", "letter"]),
+      body: text,
+      visibility: z.enum(["owner", "room"]),
+      createdAt: date,
+    }),
+  ),
+  logs: list(
+    z.object({
+      ...base,
+      revision: z.string().regex(/^\d+$/),
+      eventIndex: z.number().int().nonnegative(),
+      actorId: id,
+      kind: text,
+      payload: z.record(z.string(), z.json()),
+      createdAt: date,
+    }),
+  ),
+  liveTurn: z
+    .object({
+      gameId: id,
+      vampireId: id,
+      turnNumber: z.string().regex(/^\d+$/),
+    })
+    .nullable(),
+});
+export function parseArchive(raw: unknown): SoloSave {
+  const parsed = z
+    .object({
+      format: z.literal("tyov-save"),
+      schemaVersion: z.literal(1),
+      exportedAt: date,
+      snapshot,
+    })
+    .parse(raw);
+  const s = parsed.snapshot as GameSnapshot;
+  if (
+    s.game.mode !== "solo" ||
+    s.vampires.length > 1 ||
+    s.liveTurn !== null ||
+    s.vampires.some((v) => v.playerId !== null)
+  )
+    throw new Error("Import expects an offline solo archive.");
+  validateMemoryState(s);
+  validateCatalog(s.prompts, s.game.id);
+  const vid = s.vampires[0]?.id;
+  for (const key of [
+    "skills",
+    "marks",
+    "experiences",
+    "memories",
+    "journal",
+    "resolutions",
+  ] as const)
+    for (const item of s[key])
+      if (item.gameId !== s.game.id || item.vampireId !== vid)
+        throw new Error("Archive contains a foreign record.");
+  for (const p of s.resolutions)
+    if (p.scopeKey !== (s.game.rules.promptScope === "game" ? s.game.id : vid))
+      throw new Error("Invalid prompt scope.");
+  return { ...parsed, snapshot: s };
+}
+export function archive(s: GameSnapshot): SoloSave {
+  return {
+    format: "tyov-save",
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    snapshot: s,
+  };
+}
+export function journalMarkdown(s: GameSnapshot) {
+  return (
+    `# ${s.game.title}\n\n` +
+    s.journal
+      .map((j) => `## ${j.createdAt} — ${j.format}\n\n${j.body}\n`)
+      .join("\n") +
+    "\n# Memories and Experiences\n\n" +
+    s.memories
+      .map(
+        (m) =>
+          `## ${m.theme} (${m.location})\n\n` +
+          s.experiences
+            .filter((e) => e.memoryId === m.id)
+            .map((e) => `- ${e.state === "lost" ? "[Lost] " : ""}${e.text}`)
+            .join("\n"),
+      )
+      .join("\n\n")
+  );
+}
+export function download(
+  name: string,
+  body: string,
+  type = "application/json",
+) {
+  const url = URL.createObjectURL(new Blob([body], { type })),
+    a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
