@@ -6,6 +6,14 @@ export interface Queryable {
 }
 export class DatabaseConfigurationError extends Error {}
 let client: ReturnType<typeof postgres> | undefined;
+function sslMode() {
+  const mode = process.env.DATABASE_SSL ?? "require";
+  if (mode === "disable") return false;
+  if (mode === "require" || mode === "verify-full") return mode;
+  throw new DatabaseConfigurationError(
+    "DATABASE_SSL must be require, verify-full, or disable.",
+  );
+}
 export function database() {
   const url = process.env.DATABASE_URL;
   if (!url)
@@ -13,9 +21,9 @@ export function database() {
       "Multiplayer database is not configured.",
     );
   return (client ??= postgres(url, {
-    max: 5,
+    max: 1,
     prepare: false,
-    ssl: process.env.DATABASE_SSL === "disable" ? false : "verify-full",
+    ssl: sslMode(),
     connect_timeout: 10,
     idle_timeout: 20,
   }));

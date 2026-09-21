@@ -76,7 +76,7 @@ Replace every uppercase placeholder; do not construct the pooler host from the r
 
 A custom pooler username uses `ROLE.PROJECT_REF`. A direct connection instead uses only `tyov_app` and the direct hostname/port. For a persistent server, use direct connectivity when supported by its network, or the shared session pooler for IPv4-only connectivity. [Supavisor username and mode format](https://supabase.com/docs/guides/troubleshooting/supavisor-faq-YyP5tI)
 
-Leave TLS verification enabled. If a certificate-chain error occurs, use the correct endpoint and current Node trust store. For a direct connection requiring the project CA, download the CA from Supabase and configure Node’s `NODE_EXTRA_CA_CERTS` with its absolute file path before starting Node. Do not work around production certificate errors with `DATABASE_SSL=disable` or `NODE_TLS_REJECT_UNAUTHORIZED=0`.
+For a Vercel/serverless deployment, use `DATABASE_SSL=require` with the transaction pooler. This encrypts the connection and matches Supabase's serverless Postgres.js guidance. `verify-full` additionally verifies server identity, but requires the project root certificate from Supabase Database settings to be available to the deployed Node process. For local or persistent hosts, `NODE_EXTRA_CA_CERTS` may point to that PEM file using an absolute path. A Windows certificate path does not exist on Vercel. Never use `DATABASE_SSL=disable` or `NODE_TLS_REJECT_UNAUTHORIZED=0` in production.
 
 ## 6. Configure email/password authentication
 
@@ -118,7 +118,7 @@ Copy `.env.example` to `.env.local` in the project root. File names beginning wi
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_PUBLIC_KEY
 DATABASE_URL=YOUR_RESTRICTED_CONNECTION_STRING
-DATABASE_SSL=verify-full
+DATABASE_SSL=require
 ROOM_CODE_SECRET=YOUR_SECOND_RANDOM_VALUE
 ```
 
