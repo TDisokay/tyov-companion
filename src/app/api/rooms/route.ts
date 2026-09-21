@@ -1,11 +1,14 @@
-import { body, handle, identity, limit } from "../../../server/http";
-import { createRoom, listRooms, joinRoom } from "../../../server/rooms";
+import { body, handle, identity, limit, rate } from "../../../server/http";
+import { createRoom, joinRoom, listRoomsQuery } from "../../../server/rooms";
+import { transaction } from "../../../server/sql";
 export const runtime = "nodejs";
 export async function GET(req: Request) {
   return handle(async () => {
     const user = await identity(req);
-    await limit(`list:${user.id}`, 60);
-    return listRooms(user.id);
+    return transaction(async (db) => {
+      await rate(db, `list:${user.id}`, 60);
+      return listRoomsQuery(db, user.id);
+    });
   });
 }
 export async function POST(req: Request) {

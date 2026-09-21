@@ -4,10 +4,14 @@ export type Row = Record<string, unknown>;
 export interface Queryable {
   query: (text: string, values?: unknown[]) => Promise<Row[]>;
 }
+export class DatabaseConfigurationError extends Error {}
 let client: ReturnType<typeof postgres> | undefined;
 export function database() {
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("Multiplayer database is not configured.");
+  if (!url)
+    throw new DatabaseConfigurationError(
+      "Multiplayer database is not configured.",
+    );
   return (client ??= postgres(url, {
     max: 5,
     prepare: false,
