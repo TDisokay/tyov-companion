@@ -15,18 +15,21 @@ test("solo creation, trait effect, draft reload, resolution, export and import",
   page.on("pageerror", (e) => errors.push(e.message));
   await create(page);
   const original = page.url();
-  await page.getByRole("button", { name: "The next page" }).click();
+  await page.getByRole("button", { name: "Prompt" }).click();
   await page.getByRole("button", { name: "Find next prompt" }).click();
   await expect(
-    page.getByRole("heading", { name: "Prompt 1 · Entry 1" }),
+    page.getByRole("heading", { name: /Prompt \d+ · Entry 1/ }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "2. Write" }).click();
   await page
     .getByLabel("Experience — required")
     .fill("I returned to the sea; the harbor had forgotten my name.");
   await page.getByLabel("Journal entry — optional").fill("My private account.");
+  await page.getByRole("button", { name: "3. Remember" }).click();
   await page
     .getByLabel("Related Memory", { exact: true })
     .selectOption({ index: 1 });
+  await page.getByRole("button", { name: "1. Trait changes" }).click();
   await page.getByRole("button", { name: "Add a trait change" }).click();
   await page.getByLabel("Description / changed text").fill("Reading the stars");
   await expect
@@ -47,10 +50,12 @@ test("solo creation, trait effect, draft reload, resolution, export and import",
     )
     .toBe(true);
   await page.reload();
-  await page.getByRole("button", { name: "The next page" }).click();
+  await page.getByRole("button", { name: "Prompt" }).click();
+  await page.getByRole("button", { name: "2. Write" }).click();
   await expect(page.getByLabel("Experience — required")).toHaveValue(
     "I returned to the sea; the harbor had forgotten my name.",
   );
+  await page.getByRole("button", { name: "3. Remember" }).click();
   await page
     .getByLabel(
       "I have accounted for every trait change required by this prompt.",
@@ -62,11 +67,13 @@ test("solo creation, trait effect, draft reload, resolution, export and import",
   await expect(
     page.getByRole("button", { name: "Find next prompt" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Character record" }).click();
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await page.getByRole("button", { name: /Skills & Marks/ }).click();
   await expect(
     page.getByRole("listitem").filter({ hasText: "Reading the stars" }),
   ).toBeVisible();
   await page.reload();
+  await page.getByRole("button", { name: /Skills & Marks/ }).click();
   await expect(
     page.getByRole("listitem").filter({ hasText: "Reading the stars" }),
   ).toBeVisible();
@@ -79,6 +86,7 @@ test("solo creation, trait effect, draft reload, resolution, export and import",
     page.getByRole("heading", { name: "Mara Voss", exact: true }),
   ).toBeVisible();
   expect(page.url()).not.toBe(original);
+  await page.getByRole("button", { name: /Skills & Marks/ }).click();
   await expect(
     page.getByRole("listitem").filter({ hasText: "Reading the stars" }),
   ).toBeVisible();
@@ -89,18 +97,22 @@ test("new slot effect is offered for placement and phone layout fits", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await create(page);
-  await page.getByRole("button", { name: "The next page" }).click();
+  await page.getByRole("button", { name: "Prompt" }).click();
   await page.getByRole("button", { name: "Find next prompt" }).click();
+  await page.getByRole("button", { name: "1. Trait changes" }).click();
   await page.getByRole("button", { name: "Add a trait change" }).click();
   await page.getByLabel("Change 1").selectOption("addSlot");
+  await page.getByRole("button", { name: "2. Write" }).click();
   await page
     .getByLabel("Experience — required")
     .fill("The road led beyond all my maps.");
+  await page.getByRole("button", { name: "3. Remember" }).click();
   await page.getByLabel("Begin a new Memory").check();
   await page.getByLabel("New Memory theme").fill("Beyond the map");
   await page
     .getByLabel("Memory slot", { exact: true })
     .selectOption({ label: "Slot 6 — Empty" });
+  await page.getByRole("button", { name: "3. Remember" }).click();
   await page
     .getByLabel(
       "I have accounted for every trait change required by this prompt.",
@@ -112,7 +124,7 @@ test("new slot effect is offered for placement and phone layout fits", async ({
   await expect(
     page.getByRole("button", { name: "Find next prompt" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Character record" }).click();
+  await page.getByRole("button", { name: "Record", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Beyond the map" }),
   ).toBeVisible();

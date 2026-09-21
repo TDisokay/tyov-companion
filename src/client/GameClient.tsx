@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameSnapshot, NavigationRoll } from "../domain/types";
 import type { GameCommand, EffectInput } from "../application/contracts";
+import { SharedPools } from "./SharedPools";
 import { CharacterRecord } from "../components/record/CharacterRecord";
 import { PromptPanel } from "../components/prompts/PromptPanel";
 import { emptyDraft, type ResolutionDraft } from "../components/prompts/model";
@@ -20,7 +21,7 @@ import {
 } from "../storage/local";
 import { executeGame } from "../application/commands";
 import { archive, download, journalMarkdown } from "../storage/archive";
-type Page = "record" | "prompt" | "journal" | "room";
+type Page = "record" | "prompt" | "journal" | "room" | "shared" | "activity";
 interface RoomResponse {
   state: GameSnapshot;
   ownerId: string;
@@ -316,17 +317,6 @@ export function GameClient({
     }));
   return (
     <div className="home" style={{ maxWidth: 1400 }}>
-      <nav className="home-nav">
-        <Link href="/">Chronicles</Link>
-        <Link href="/rooms">Multiplayer rooms</Link>
-        <span className="small muted">
-          {mode === "solo"
-            ? "Stored in this browser"
-            : online
-              ? "Online room"
-              : "Offline — drafts remain available"}
-        </span>
-      </nav>
       <div className="runtime-header">
         <h2>{state.game.title}</h2>
         <div className="flex flex-wrap gap-2">
@@ -356,7 +346,7 @@ export function GameClient({
             </Button>
           )}
           <Button
-            variant="quiet"
+            variant="secondary"
             onClick={() => void refresh().catch((e) => setError(e.message))}
           >
             Reload record
@@ -376,27 +366,42 @@ export function GameClient({
         />
       ) : (
         <>
-          <div className="game-nav" role="group" aria-label="Chronicle panels">
+          <div
+            className="game-nav chronicle-nav"
+            role="group"
+            aria-label="Chronicle panels"
+          >
             {(
               [
                 "record",
                 "prompt",
                 "journal",
-                ...(mode === "room" ? ["room"] : []),
+                ...(mode === "room" ? ["shared", "room"] : []),
+                "activity",
               ] as Page[]
             ).map((p) => (
               <Button
                 key={p}
                 variant={page === p ? "primary" : "secondary"}
-                onClick={() => setPage(p)}
+                aria-pressed={page === p}
+                onClick={() => {
+                  setPage(p);
+                  document
+                    .querySelector(".runtime-header")
+                    ?.scrollIntoView({ block: "start" });
+                }}
               >
                 {p === "record"
-                  ? "Character record"
+                  ? "Record"
                   : p === "prompt"
-                    ? "The next page"
+                    ? "Prompt"
                     : p === "journal"
-                      ? "Journal & letters"
-                      : "Room"}
+                      ? "Journal"
+                      : p === "shared"
+                        ? "Shared"
+                        : p === "activity"
+                          ? "Activity"
+                          : "Room"}
               </Button>
             ))}
           </div>
@@ -417,6 +422,12 @@ export function GameClient({
           )}
           <div className="runtime-layout">
             <main>
+              {page === "shared" && <SharedPools snapshot={state} />}
+              {page === "activity" && (
+                <Panel title="Recent activity">
+                  <ActivityFeed items={items} />
+                </Panel>
+              )}
               {page === "record" && selected && (
                 <CharacterRecord snapshot={state} vampireId={selected.id} />
               )}
@@ -595,26 +606,9 @@ export function GameClient({
                       Leave room
                     </Button>
                   )}
-                  <h3 className="mt-6">Shared Resources</h3>
-                  <ul className="trait-list">
-                    {state.resources.map((r) => (
-                      <li key={r.id}>
-                        {r.description} ·{" "}
-                        {state.vampires.find((v) => v.id === r.holderId)?.name}{" "}
-                        · {r.state}
-                      </li>
-                    ))}
-                  </ul>
                 </Panel>
               )}
             </main>
-            <aside>
-              <ActivityFeed items={items} />
-              <p className="note">
-                Keep your copy of the book beside you. The app tracks the
-                record; you interpret the prompts.
-              </p>
-            </aside>
           </div>
         </>
       )}

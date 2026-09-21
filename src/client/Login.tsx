@@ -18,11 +18,7 @@ export function Login() {
         .then(({ data }) => setSignedIn(Boolean(data.session)));
   }, []);
   return (
-    <div className="home">
-      <nav className="home-nav">
-        <Link href="/">Chronicles</Link>
-        <Link href="/rooms">Multiplayer rooms</Link>
-      </nav>
+    <div className="home account-page">
       <h1>A place at the table.</h1>
       {!configured() ? (
         <p className="note">

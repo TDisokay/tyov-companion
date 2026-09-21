@@ -21,10 +21,6 @@ export function RoomsHome() {
   }, []);
   return (
     <div className="home">
-      <nav className="home-nav">
-        <Link href="/">Solo chronicles</Link>
-        <Link href="/login">Sign in / account</Link>
-      </nav>
       {!configured() ? (
         <p className="note">
           Multiplayer needs Supabase configuration. Solo mode works without it.

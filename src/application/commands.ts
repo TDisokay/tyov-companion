@@ -464,13 +464,9 @@ export function executeGame(
         pending = s.resolutions.find(
           (x) => x.vampireId === v.id && x.status === "reserved",
         );
-      const roll =
-        pending ||
-        !s.resolutions.some(
-          (x) => x.vampireId === v.id && x.status === "resolved",
-        )
-          ? null
-          : rollNavigation(s.game.rules.dice, { integerInclusive: r.integer });
+      const roll = pending
+        ? null
+        : rollNavigation(s.game.rules.dice, { integerInclusive: r.integer });
       const result = reservePrompt(s, v.id, r.id(), roll);
       if (result.kind === "require-ending") {
         end(
