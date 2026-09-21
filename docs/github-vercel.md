@@ -52,10 +52,10 @@ For an existing repository, copy these files into a new branch of your checkout,
 | `NEXT_PUBLIC_SUPABASE_URL` | Your project HTTPS URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public publishable/anon key |
 | `DATABASE_URL` | Restricted `tyov_app` login through the transaction pooler |
-| `DATABASE_SSL` | `verify-full` |
+| `DATABASE_SSL` | `require` |
 | `ROOM_CODE_SECRET` | Your existing stable random secret |
 
-Choose a Vercel function region near your Supabase database using the project's region settings. A database on another continent can make a sequence of queries slow. Public variables require a rebuild after changes. A Windows `NODE_EXTRA_CA_CERTS` path does not exist on Vercel: don't copy that local path into hosting settings. If the hosting connection needs a custom CA, provision that trust configuration explicitly; do not disable TLS verification.
+Choose a Vercel function region near your Supabase database using the project's region settings. A database on another continent can make a sequence of queries slow. Public variables require a rebuild after changes. Use `DATABASE_SSL=require` with the Supabase transaction pooler on Vercel; this encrypts the connection and matches Supabase's serverless Postgres.js guidance. A Windows `NODE_EXTRA_CA_CERTS` path does not exist on Vercel, so do not copy that local path into hosting settings. `verify-full` additionally verifies server identity but requires the Supabase root certificate to be available to the deployed Node process. Never use `DATABASE_SSL=disable` or `NODE_TLS_REJECT_UNAUTHORIZED=0` in production.
 
 If your database is already configured, **do not rerun the three creation migrations** just because you cleaned the repository. No schema migration is introduced by this cleanup. Preserve your existing `ROOM_CODE_SECRET` so invitation-code hashes remain usable.
 
