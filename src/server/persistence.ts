@@ -128,9 +128,12 @@ export async function persistDelta(
         )
       )
         throw new Error(`Inconsistent ${key} rows cannot be batched.`);
-      const values = inserts.flatMap((row) => columns.map((column) => row[column]));
-      const tuples = inserts.map((_, rowIndex) =>
-        `(${columns.map((_, columnIndex) => `$${rowIndex * columns.length + columnIndex + 1}`).join(",")})`,
+      const values = inserts.flatMap((row) =>
+        columns.map((column) => row[column]),
+      );
+      const tuples = inserts.map(
+        (_, rowIndex) =>
+          `(${columns.map((_, columnIndex) => `$${rowIndex * columns.length + columnIndex + 1}`).join(",")})`,
       );
       await db.query(
         `insert into public.${table} (${columns.join(",")}) values ${tuples.join(",")}`,

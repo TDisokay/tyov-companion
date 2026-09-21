@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { TopNav } from "../client/TopNav";
 import "./globals.css";
 import "./runtime.css";
@@ -13,6 +14,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <body>
         <TopNav />
         {children}
+        <SpeedInsights />
       </body>
     </html>
   );

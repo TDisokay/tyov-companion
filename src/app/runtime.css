@@ -480,4 +480,6 @@ select {
     padding: 9px 7px;
   }
 }
-.dice-line { font-size: 1rem; }
+.dice-line {
+  font-size: 1rem;
+}
