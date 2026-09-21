@@ -13,6 +13,7 @@ export interface PromptPanelProps {
   effectControls?: ReactNode;
   omitExperience?: boolean;
   canAct: boolean;
+  saving?: boolean;
   blockedReason?: string;
   promptText?: string;
   practice?: boolean;
@@ -25,6 +26,7 @@ export function PromptPanel({
   onReserve,
   onResolve,
   canAct,
+  saving = false,
   blockedReason,
   promptText,
   practice = false,
@@ -59,7 +61,8 @@ export function PromptPanel({
     (r) => s.memories.filter((m) => m.containerId === r.id).length < 4,
   );
   const done = vampire?.status === "ended" || s.game.status === "ended";
-  const disabled = busy || !canAct || done;
+  const disabled = busy || saving || !canAct || done;
+  const letterRequired = s.game.mode !== "solo";
   const change = (patch: Partial<ResolutionDraft>) =>
     onDraftChange({ ...d, ...patch });
   async function run(action: () => Promise<void>) {
@@ -89,7 +92,7 @@ export function PromptPanel({
           An event becomes an Experience. Decide what deserves to remain.
         </p>
       </header>
-      {!canAct && (
+      {!canAct && !done && (
         <p role="status" className="note">
           {blockedReason || "You cannot act right now."}
         </p>
@@ -106,12 +109,12 @@ export function PromptPanel({
             ? `Prompt ${pending.prompt.number} · Entry ${pending.prompt.tier}`
             : "The next encounter"
         }
-        eyebrow="I / The prompt"
+        eyebrow="The prompt"
         aside={
           <Badge>
             {practice
               ? "Original practice exercise"
-              : s.game.mode === "epistolary"
+              : letterRequired
                 ? "Letter"
                 : "Chronicle"}
           </Badge>
@@ -151,6 +154,18 @@ export function PromptPanel({
               setStep(step + 1);
               return;
             }
+            if (
+              (!omitExperience && !d.experience.trim()) ||
+              (letterRequired && !d.journal.trim())
+            ) {
+              setStep(1);
+              setError(
+                letterRequired && !d.journal.trim()
+                  ? "Write a letter to the other vampires before resolving this prompt."
+                  : "Write an Experience before resolving this prompt.",
+              );
+              return;
+            }
             void run(() => onResolve(d));
           }}
           aria-busy={busy}
@@ -177,10 +192,8 @@ export function PromptPanel({
             </div>
             {step === 0 && effectControls}
             {step === 1 && (
-              <Panel title="Put it into words" eyebrow="II / The response">
-                <label htmlFor={`${uid}-experience`}>
-                  Experience <span className="muted">— required</span>
-                </label>
+              <Panel title="Put it into words" eyebrow="The response">
+                <label htmlFor={`${uid}-experience`}>Experience</label>
                 <p id={`${uid}-hint`} className="field-hint">
                   One evocative sentence: what happened, and why it matters to
                   your vampire.
@@ -197,22 +210,27 @@ export function PromptPanel({
                   placeholder="I returned to the city of my birth; even its name had changed."
                 />
                 <label htmlFor={`${uid}-journal`} className="mt-5">
-                  {s.game.mode === "epistolary"
+                  {letterRequired
                     ? "Letter to the other vampires"
                     : "Journal entry"}{" "}
-                  <span className="muted">— optional</span>
+                  {!letterRequired && <span className="muted">— optional</span>}
                 </label>
                 <textarea
                   id={`${uid}-journal`}
+                  required={letterRequired}
                   maxLength={20000}
                   rows={5}
                   value={d.journal}
                   onChange={(e) => change({ journal: e.target.value })}
-                  placeholder="The longer account, if you wish to keep it…"
+                  placeholder={
+                    letterRequired
+                      ? "Tell the other vampires what happened…"
+                      : "The longer account, if you wish to keep it…"
+                  }
                 />
                 <p className="field-hint">
-                  {s.game.mode === "epistolary"
-                    ? "This letter will be visible to the room."
+                  {letterRequired
+                    ? "Each response includes a letter shared with the room."
                     : "Your journal is private. Your character record takes precedence over it."}
                 </p>
               </Panel>
@@ -220,7 +238,7 @@ export function PromptPanel({
             {step === 2 && !omitExperience && (
               <Panel
                 title="Make room for the Experience"
-                eyebrow="III / Remember, or let go"
+                eyebrow="Remember, or let go"
               >
                 <div className="choice-row">
                   <label>
@@ -405,24 +423,29 @@ export function PromptPanel({
                       : "I have accounted for every trait change required by this prompt."}
                   </span>
                 </label>
-                <Button
-                  type="submit"
-                  disabled={
-                    disabled ||
-                    (!omitExperience && !d.experience.trim()) ||
-                    !d.effectsConfirmed
-                  }
-                >
-                  {busy
-                    ? "Recording…"
-                    : practice
-                      ? "Record practice response"
-                      : "Resolve prompt"}
-                </Button>
+                <div className="resolution-actions">
+                  <Button variant="secondary" onClick={() => setStep(1)}>
+                    Back
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={
+                      disabled ||
+                      (!omitExperience && !d.experience.trim()) ||
+                      !d.effectsConfirmed
+                    }
+                  >
+                    {busy
+                      ? "Recording…"
+                      : practice
+                        ? "Record practice response"
+                        : "Resolve prompt"}
+                  </Button>
+                </div>
               </div>
             )}
             <div className="step-actions">
-              {step > 0 && (
+              {step === 1 && (
                 <Button variant="secondary" onClick={() => setStep(step - 1)}>
                   Back
                 </Button>

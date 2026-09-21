@@ -130,7 +130,7 @@ export function CharacterRecord({
       {section === "memories" && (
         <Panel
           title="What remains of you"
-          eyebrow="I / Memories"
+          eyebrow="Memories"
           aside={<span className="small muted">{vampire.chronology}</span>}
         >
           <div
@@ -196,7 +196,7 @@ export function CharacterRecord({
       {section === "traits" && (
         <>
           <div className="grid gap-6 lg:grid-cols-2">
-            <Panel title="What you have become" eyebrow="II / Skills">
+            <Panel title="What you have become" eyebrow="Skills">
               <ul className="trait-list">
                 {skills.map((skill) => (
                   <li
@@ -222,7 +222,7 @@ export function CharacterRecord({
               {!skills.length && <Empty>No Skills recorded.</Empty>}
             </Panel>
             {s.game.mode === "solo" && (
-              <Panel title="What you still possess" eyebrow="III / Resources">
+              <Panel title="What you still possess" eyebrow="Resources">
                 <ul className="trait-list">
                   {resources.map((resource) => (
                     <li
@@ -248,7 +248,7 @@ export function CharacterRecord({
               </Panel>
             )}
           </div>
-          <Panel title="The signs you cannot erase" eyebrow="IV / Marks">
+          <Panel title="The signs you cannot erase" eyebrow="Marks">
             <ul className="trait-list">
               {marks.map((mark) => (
                 <li
@@ -269,10 +269,7 @@ export function CharacterRecord({
             {!marks.length && <Empty>No Marks recorded.</Empty>}
           </Panel>
           {s.game.mode === "solo" && (
-            <Panel
-              title="The lives tangled with yours"
-              eyebrow="V / Characters"
-            >
+            <Panel title="The lives tangled with yours" eyebrow="Characters">
               <div className="character-grid">
                 {s.characters.map((person) => (
                   <article key={person.id}>

@@ -145,7 +145,7 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(page.getByText("d10 5 − d6 2", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "2. Write" }).click();
     await page
-      .getByLabel("Experience — required")
+      .getByLabel("Experience")
       .fill("I crossed the lagoon; she waited on the shore.");
     await page.screenshot({
       path: `artifacts/prompt-${width}.png`,

@@ -18,7 +18,7 @@ export function Home() {
       <p className="eyebrow">
         Thousand Year Old Vampire · an unofficial companion
       </p>
-      <h1>A record of what remains.</h1>
+      <h1>Solo</h1>
       <p className="lede">
         Live through the centuries. Write what happened. Choose what you can
         bear to forget.

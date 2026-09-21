@@ -51,6 +51,17 @@ export function GameClient({
   const [draftReady, setDraftReady] = useState(false);
   const cached = useRef<{ signature: string; body: unknown } | null>(null);
   const lock = useRef(false);
+  const refreshInFlight = useRef<Promise<void> | null>(null);
+  const refreshEpoch = useRef(0);
+  const applyRoom = useCallback((result: RoomResponse) => {
+    setState((previous) =>
+      previous &&
+      BigInt(previous.game.revision) > BigInt(result.state.game.revision)
+        ? previous
+        : result.state,
+    );
+    setMeta({ ownerId: result.ownerId, members: result.members });
+  }, []);
   const own = state?.vampires.find(
     (v) => mode === "solo" || v.playerId === userId,
   );
@@ -64,21 +75,36 @@ export function GameClient({
     if (mode === "room")
       setCode(sessionStorage.getItem(`tyov-invite:${id}`) ?? "");
   }, [id, mode]);
-  const refresh = useCallback(async () => {
-    if (mode === "solo") {
-      setState(await loadSolo(id));
-      return;
-    }
-    if (!configured()) throw new Error("Multiplayer is not configured.");
-    const {
-      data: { session },
-    } = await supabase().auth.getSession();
-    if (!session) throw new Error("Sign in to open this room.");
-    setUserId(session.user.id);
-    const result = (await api(`/api/rooms/${id}`)) as RoomResponse;
-    setState(result.state);
-    setMeta({ ownerId: result.ownerId, members: result.members });
-  }, [id, mode]);
+  const refresh = useCallback((): Promise<void> => {
+    if (lock.current) return Promise.resolve();
+    if (refreshInFlight.current) return refreshInFlight.current;
+    const epoch = refreshEpoch.current;
+    const request = (async () => {
+      if (mode === "solo") {
+        const result = await loadSolo(id);
+        if (epoch === refreshEpoch.current) setState(result);
+        return;
+      }
+      if (!configured()) throw new Error("Multiplayer is not configured.");
+      const {
+        data: { session },
+      } = await supabase().auth.getSession();
+      if (!session) throw new Error("Sign in to open this room.");
+      const result = (await api(`/api/rooms/${id}`)) as RoomResponse;
+      if (epoch !== refreshEpoch.current) return;
+      setUserId(session.user.id);
+      applyRoom(result);
+    })().catch((error) => {
+      if (epoch === refreshEpoch.current) throw error;
+    });
+    refreshInFlight.current = request;
+    void request
+      .finally(() => {
+        if (refreshInFlight.current === request) refreshInFlight.current = null;
+      })
+      .catch(() => {});
+    return request;
+  }, [id, mode, applyRoom]);
   useEffect(() => {
     let disposed = false;
     const update = () =>
@@ -90,7 +116,11 @@ export function GameClient({
       });
     void update();
     const interval =
-      mode === "room" ? setInterval(() => void update(), 15000) : null;
+      mode === "room"
+        ? setInterval(() => {
+            if (!document.hidden && navigator.onLine) void update();
+          }, 30000)
+        : null;
     const channel = mode === "solo" ? new BroadcastChannel("tyov-saves") : null;
     if (channel)
       channel.onmessage = (e) => {
@@ -101,6 +131,10 @@ export function GameClient({
       if (navigator.onLine) void update();
     };
     setOnline(navigator.onLine);
+    const visibleEvent = () => {
+      if (!document.hidden) void update();
+    };
+    document.addEventListener("visibilitychange", visibleEvent);
     window.addEventListener("online", onlineEvent);
     window.addEventListener("offline", onlineEvent);
     const realtime =
@@ -121,6 +155,9 @@ export function GameClient({
         : null;
     return () => {
       disposed = true;
+      refreshEpoch.current++;
+      refreshInFlight.current = null;
+      document.removeEventListener("visibilitychange", visibleEvent);
       if (interval) clearInterval(interval);
       channel?.close();
       if (realtime) void supabase().removeChannel(realtime);
@@ -176,6 +213,8 @@ export function GameClient({
   async function send(command: GameCommand) {
     if (lock.current || !state) return;
     lock.current = true;
+    refreshEpoch.current++;
+    refreshInFlight.current = null;
     setSaving(true);
     setError("");
     const signature = JSON.stringify(command);
@@ -204,11 +243,11 @@ export function GameClient({
           window.location.assign("/rooms");
           return;
         }
-        await refresh();
+        applyRoom(result as RoomResponse);
       }
       cached.current = null;
       if (command.kind === "resolve") {
-        await clearDraft(draftKey);
+        void clearDraft(draftKey).catch(() => {});
         setDraft(emptyDraft());
         setEffects([]);
         setOmit(false);
@@ -218,6 +257,7 @@ export function GameClient({
       const message = e instanceof Error ? e.message : "The change failed.";
       if (/changed|Reload/.test(message)) {
         cached.current = null;
+        lock.current = false;
         await refresh().catch(() => {});
       }
       setError(message);
@@ -231,7 +271,10 @@ export function GameClient({
   if (!state)
     return (
       <div className="home">
-        <Link className="muted-link" href="/">
+        <Link
+          className="muted-link"
+          href={mode === "solo" ? "/solo" : "/rooms"}
+        >
           Back to chronicles
         </Link>
         {error ? (
@@ -301,6 +344,15 @@ export function GameClient({
     (state.game.mode !== "live" || state.liveTurn?.vampireId === own.id),
   );
   const items = state.logs
+    .filter(
+      (log) =>
+        ![
+          "Rotated the invitation.",
+          "Created the room.",
+          "A player joined.",
+          "A player left the room.",
+        ].includes(String(log.payload.summary ?? "")),
+    )
     .slice(-20)
     .reverse()
     .map((log) => ({
@@ -373,11 +425,12 @@ export function GameClient({
           >
             {(
               [
-                "record",
                 "prompt",
+                "record",
+                ...(mode === "room" ? ["shared"] : []),
                 "journal",
-                ...(mode === "room" ? ["shared", "room"] : []),
                 "activity",
+                ...(mode === "room" ? ["room"] : []),
               ] as Page[]
             ).map((p) => (
               <Button
@@ -449,13 +502,16 @@ export function GameClient({
                       exceptionNote: note,
                     });
                   }}
-                  canAct={canAct && !saving && draftReady}
+                  canAct={canAct}
+                  saving={saving || !draftReady}
                   blockedReason={
                     state.game.status === "creation"
                       ? "Wait for the owner to start the chronicle."
-                      : state.game.mode === "live"
-                        ? `Current turn: ${state.vampires.find((v) => v.id === state.liveTurn?.vampireId)?.name ?? "none"}`
-                        : "Your vampire cannot act right now."
+                      : !online
+                        ? "You are offline. Reconnect to continue."
+                        : state.game.mode === "live"
+                          ? `Current turn: ${state.vampires.find((v) => v.id === state.liveTurn?.vampireId)?.name ?? "none"}`
+                          : "Your vampire cannot act right now."
                   }
                   omitExperience={omit}
                   effectControls={
@@ -551,6 +607,14 @@ export function GameClient({
                       Expires in seven days. Share it with your group.
                     </p>
                   )}
+                  {state.game.status === "creation" &&
+                    meta.members.length < 2 && (
+                      <p className="note">
+                        Invite at least one other player. Two players must join
+                        and everyone must create a vampire before the chronicle
+                        can begin.
+                      </p>
+                    )}
                   {meta.ownerId === userId ? (
                     <div className="flex flex-wrap gap-3">
                       {state.game.status === "creation" && (
@@ -558,7 +622,13 @@ export function GameClient({
                           <Button
                             disabled={
                               saving ||
-                              meta.members.length !== state.vampires.length
+                              meta.members.length < 2 ||
+                              meta.members.some(
+                                (member) =>
+                                  !state.vampires.some(
+                                    (v) => v.playerId === member.userId,
+                                  ),
+                              )
                             }
                             onClick={() => act({ kind: "start" })}
                           >

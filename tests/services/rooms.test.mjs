@@ -102,7 +102,20 @@ test("room service authorization, invitations, idempotency, stale revisions, pri
         expectedRevision: state.game.revision,
         command: cmd,
       };
-      await roomCommand(room.id, user, body, run);
+      const response = await roomCommand(room.id, user, body, run);
+      if (cmd.kind !== "leave") {
+        assert.equal(response.state.game.revision, response.revision);
+        assert.equal(response.ownerId, owner.id);
+        assert.ok(
+          response.state.journal.every(
+            (entry) =>
+              entry.visibility === "room" ||
+              response.state.vampires.some(
+                (v) => v.id === entry.vampireId && v.playerId === user.id,
+              ),
+          ),
+        );
+      }
       return body;
     };
     const c = await command(owner, { kind: "createVampire", creation });
@@ -135,7 +148,7 @@ test("room service authorization, invitations, idempotency, stale revisions, pri
         ...emptyDraft(),
         experience: "Time passed.",
         memoryId: s.memories.find((m) => m.vampireId === v.id).id,
-        journal: "Only I know this secret.",
+        journal: "A letter to the room.",
         effectsConfirmed: true,
       },
       effects: [],
@@ -148,7 +161,19 @@ test("room service authorization, invitations, idempotency, stale revisions, pri
     );
     assert.equal(
       (await readRoom(room.id, guest.id, run)).state.journal.length,
-      0,
+      1,
+    );
+    await command(owner, {
+      kind: "writeJournal",
+      body: "A private live-mode account.",
+    });
+    assert.equal(
+      (await readRoom(room.id, guest.id, run)).state.journal.length,
+      1,
+    );
+    assert.equal(
+      (await readRoom(room.id, owner.id, run)).state.journal.length,
+      2,
     );
     await command(guest, { kind: "leave" });
     await assert.rejects(readRoom(room.id, guest.id, run), /access/);

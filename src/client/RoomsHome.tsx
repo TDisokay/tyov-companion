@@ -28,31 +28,33 @@ export function RoomsHome() {
       ) : (
         <>
           {error && <ErrorNotice message={error} />}
-          <div className="game-nav">
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={theft}
-                onChange={(e) => {
-                  setTheft(e.target.checked);
-                  requestId.current = null;
-                }}
-              />
-              Enable optional Resource theft
-            </label>
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={fast}
-                onChange={(e) => {
-                  setFast(e.target.checked);
-                  requestId.current = null;
-                }}
-              />
-              Use accelerated 2d10 − d6
-            </label>
-          </div>
           <RoomLobby
+            settings={
+              <div className="game-nav">
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={theft}
+                    onChange={(e) => {
+                      setTheft(e.target.checked);
+                      requestId.current = null;
+                    }}
+                  />
+                  Enable optional Resource theft
+                </label>
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={fast}
+                    onChange={(e) => {
+                      setFast(e.target.checked);
+                      requestId.current = null;
+                    }}
+                  />
+                  Use accelerated 2d10 − d6
+                </label>
+              </div>
+            }
             room={null}
             snapshot={emptyGame(
               "00000000-0000-4000-8000-000000000000",
@@ -83,17 +85,47 @@ export function RoomsHome() {
             }}
             onLeave={async () => {}}
           />
-          <h2 className="mt-8">Your rooms</h2>
-          <ul className="trait-list">
-            {rooms.map((room) => (
-              <li key={room.id}>
-                <Link className="muted-link" href={`/rooms/${room.id}`}>
-                  {room.title}
-                </Link>{" "}
-                · {room.mode} · {room.status}
-              </li>
-            ))}
-          </ul>
+          <section className="rooms-section" aria-labelledby="your-rooms">
+            <header className="panel-heading">
+              <div>
+                <p className="eyebrow">Return to your correspondence</p>
+                <h2 id="your-rooms">Your rooms</h2>
+              </div>
+              <span className="badge">{rooms.length}</span>
+            </header>
+            {!rooms.length ? (
+              <p className="empty-state">
+                No rooms yet. Create a room or join with an invitation above.
+              </p>
+            ) : (
+              <div className="room-grid">
+                {rooms.map((room) => (
+                  <Link
+                    className="room-card"
+                    key={room.id}
+                    href={`/rooms/${room.id}`}
+                  >
+                    <h3>{room.title}</h3>
+                    <p className="small muted">
+                      {room.mode === "live"
+                        ? "Live · Take turns together"
+                        : "Epistolary · Write at your own pace"}
+                    </p>
+                    <div className="card-title">
+                      <span className="badge">
+                        {room.status === "creation"
+                          ? "Preparing"
+                          : room.status === "playing"
+                            ? "In progress"
+                            : "Ended"}
+                      </span>
+                      <span className="room-open">Open room →</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>

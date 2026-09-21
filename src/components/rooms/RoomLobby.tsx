@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Empty, ErrorNotice, Panel } from "../ui/primitives";
 import type { GameSnapshot } from "../../domain/types";
 export interface RoomSummary {
@@ -17,6 +17,7 @@ export interface RoomLobbyProps {
   onJoin: (code: string) => Promise<void>;
   onLeave: () => Promise<void>;
   simulated?: boolean;
+  settings?: ReactNode;
 }
 export function RoomLobby({
   room,
@@ -26,6 +27,7 @@ export function RoomLobby({
   onJoin,
   onLeave,
   simulated = false,
+  settings,
 }: RoomLobbyProps) {
   const id = useId();
   const lock = useRef(false);
@@ -59,6 +61,7 @@ export function RoomLobby({
           Share a world, its people, and the things you leave behind.
         </p>
       </header>
+      {settings}
       {simulated && (
         <p className="note">
           Local lobby rehearsal. The code DEMO-1204 works only in this preview;
