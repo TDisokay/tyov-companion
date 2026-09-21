@@ -1,6 +1,6 @@
 {
   "name": "tyov-companion",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,8 @@
     "test:online": "playwright test -c playwright.online.config.ts",
     "test:services": "npm run build:engine && node --conditions=react-server --test tests/services/*.test.mjs",
     "format": "prettier --write src tests *.ts *.json",
-    "check": "npm run typecheck && npm test && npm run test:services && npm run build"
+    "check": "npm run typecheck && npm test && npm run test:services && npm run build",
+    "test:ui": "playwright test -c playwright.ui.config.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",

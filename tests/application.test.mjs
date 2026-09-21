@@ -55,6 +55,8 @@ function resolve(s, extras = {}) {
     draft: {
       ...emptyDraft(),
       experience: "The centuries changed me.",
+      journal:
+        s.game.mode === "solo" ? "" : "Friends, the centuries have changed me.",
       memoryId: s.memories[0].id,
       effectsConfirmed: true,
     },
@@ -232,6 +234,23 @@ test("real PostgreSQL persistence roundtrip, diary emptying, permanent immutabil
     }
     await command({ kind: "createVampire", creation });
     assert.equal(s.memories.length, 5);
+    const guest = randomUUID();
+    await db.exec("reset role");
+    await q.query("insert into auth.users values($1)", [guest]);
+    await db.exec("set role tyov_runtime");
+    await q.query(
+      "insert into public.profiles(id,display_name) values($1,$2)",
+      [guest, "Guest"],
+    );
+    await q.query(
+      "insert into public.room_members(room_id,user_id,seat) values($1,$2,1)",
+      [id, guest],
+    );
+    const withGuest = addVampire(s, creation, guest, runtime);
+    await db.exec("begin");
+    await persistDelta(q, s, withGuest);
+    await db.exec("commit");
+    s = await loadSnapshot(q, id);
     await command({ kind: "start" });
     await command({ kind: "reserve" });
     await command(
@@ -239,6 +258,7 @@ test("real PostgreSQL persistence roundtrip, diary emptying, permanent immutabil
         draft: {
           ...emptyDraft(),
           experience: "A new road.",
+          journal: "Friends, I have found a new road.",
           placement: "new",
           slotId: s.slots[0].id,
           theme: "Wandering",
@@ -285,5 +305,39 @@ test("real PostgreSQL persistence roundtrip, diary emptying, permanent immutabil
     );
   } finally {
     await db.close();
+  }
+});
+
+test("multiplayer requires two players and a nonblank shared letter in both modes", () => {
+  for (const mode of ["live", "epistolary"]) {
+    const user = randomUUID(),
+      guest = randomUUID();
+    let s = addVampire(
+      emptyGame(randomUUID(), "Letters", mode),
+      creation,
+      user,
+      runtime,
+    );
+    assert.throws(
+      () => executeGame(s, { kind: "start" }, actor(s, user), runtime),
+      /two players/,
+    );
+    s = addVampire(s, creation, guest, runtime);
+    s = executeGame(s, { kind: "start" }, actor(s, user), runtime).state;
+    s = executeGame(s, { kind: "reserve" }, actor(s, user), runtime).state;
+    const command = resolve(s);
+    assert.throws(
+      () =>
+        executeGame(
+          s,
+          { ...command, draft: { ...command.draft, journal: "  " } },
+          actor(s, user),
+          runtime,
+        ),
+      /letter/,
+    );
+    s = executeGame(s, command, actor(s, user), runtime).state;
+    assert.equal(s.journal.at(-1).visibility, "room");
+    assert.equal(s.journal.at(-1).format, "letter");
   }
 });

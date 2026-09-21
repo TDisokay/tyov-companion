@@ -443,6 +443,10 @@ export function executeGame(
     case "start": {
       if (!actor.owner || s.game.status !== "creation")
         throw new Error("Only the owner can start a waiting room.");
+      if (s.game.mode !== "solo" && actor.memberCount < 2)
+        throw new Error(
+          "At least two players are needed to start a chronicle.",
+        );
       if (
         actor.turnOrder.length !== actor.memberCount ||
         !actor.turnOrder.length
@@ -499,6 +503,10 @@ export function executeGame(
         if (vampire().status === "ended") break;
       }
       if (previewEffects) break;
+      if (s.game.mode !== "solo" && !command.draft.journal.trim())
+        throw new Error(
+          "Write a letter to the other vampires before resolving this prompt.",
+        );
       if (!command.omitExperience)
         memory(
           placementActions(
@@ -516,8 +524,8 @@ export function executeGame(
           gameId: s.game.id,
           vampireId: v.id,
           resolutionId: pending.id,
-          format: s.game.mode === "epistolary" ? "letter" : "journal",
-          visibility: s.game.mode === "epistolary" ? "room" : "owner",
+          format: s.game.mode !== "solo" ? "letter" : "journal",
+          visibility: s.game.mode !== "solo" ? "room" : "owner",
           body: [
             body,
             command.exceptionNote.trim()

@@ -171,32 +171,31 @@ export async function listRoomsQuery(db: Queryable, user: string) {
     [user],
   );
 }
+async function roomView(db: Queryable, id: string, user: string) {
+  const state = await loadSnapshot(db, id);
+  state.journal = state.journal.filter(
+    (j) =>
+      j.visibility === "room" ||
+      state.vampires.some((v) => v.id === j.vampireId && v.playerId === user),
+  );
+  const rows = await db.query(
+    "select r.owner_id,m.user_id,m.seat from public.rooms r join public.room_members m on m.room_id=r.id where r.id=$1 and m.active order by m.seat",
+    [id],
+  );
+  return {
+    state,
+    ownerId: String(rows[0]!.owner_id),
+    members: rows.map((m) => ({
+      userId: String(m.user_id),
+      seat: Number(m.seat),
+    })),
+  };
+}
 export async function readRoom(id: string, user: string, run = transaction) {
   return run(async (db) => {
     await db.query("select id from public.rooms where id=$1 for share", [id]);
     await membership(db, id, user);
-    const state = await loadSnapshot(db, id);
-    state.journal = state.journal.filter(
-      (j) =>
-        j.visibility === "room" ||
-        state.vampires.some((v) => v.id === j.vampireId && v.playerId === user),
-    );
-    const [room] = await db.query(
-      "select owner_id from public.rooms where id=$1",
-      [id],
-    );
-    const members = await db.query(
-      "select user_id,seat from public.room_members where room_id=$1 and active order by seat",
-      [id],
-    );
-    return {
-      state,
-      ownerId: String(room!.owner_id),
-      members: members.map((m) => ({
-        userId: String(m.user_id),
-        seat: Number(m.seat),
-      })),
-    };
+    return roomView(db, id, user);
   });
 }
 export async function roomCommand(
@@ -224,9 +223,13 @@ export async function roomCommand(
           "Request identifier reused with different data.",
         );
       const result = receipts[0].result as object;
-      return data.command.kind === "rotateInvite"
-        ? { ...result, joinCode: invitation(id, data.commandId) }
-        : result;
+      return {
+        ...result,
+        ...(await roomView(db, id, user.id)),
+        ...(data.command.kind === "rotateInvite"
+          ? { joinCode: invitation(id, data.commandId) }
+          : {}),
+      };
     }
     if (String(rooms[0]!.revision) !== data.expectedRevision)
       throw new HttpError(
@@ -318,6 +321,10 @@ export async function roomCommand(
       "insert into private.command_receipts(room_id,actor_id,command_id,request_digest,result) values($1,$2,$3,$4,$5::jsonb)",
       [id, user.id, data.commandId, digest(data), result],
     );
-    return { ...result, ...(joinCode ? { joinCode } : {}) };
+    return {
+      ...result,
+      ...(data.command.kind === "leave" ? {} : await roomView(db, id, user.id)),
+      ...(joinCode ? { joinCode } : {}),
+    };
   });
 }

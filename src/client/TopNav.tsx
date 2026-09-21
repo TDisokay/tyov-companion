@@ -37,13 +37,14 @@ export function TopNav() {
           The Vampire Archive
         </Link>
         <div className="site-links">
+          <Link aria-current={path === "/" ? "page" : undefined} href="/">
+            Home
+          </Link>
           <Link
-            aria-current={
-              path === "/" || path.startsWith("/solo/") ? "page" : undefined
-            }
-            href="/"
+            aria-current={path.startsWith("/solo") ? "page" : undefined}
+            href="/solo"
           >
-            Solo chronicles
+            Solo
           </Link>
           <Link
             aria-current={path.startsWith("/rooms") ? "page" : undefined}
@@ -51,12 +52,14 @@ export function TopNav() {
           >
             Multiplayer
           </Link>
-          <Link
-            aria-current={path === "/login" ? "page" : undefined}
-            href="/login"
-          >
-            Account
-          </Link>
+          {!signedIn && (
+            <Link
+              aria-current={path === "/login" ? "page" : undefined}
+              href="/login"
+            >
+              Account
+            </Link>
+          )}
           {signedIn && (
             <Button
               variant="secondary"
