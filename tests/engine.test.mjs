@@ -306,19 +306,40 @@ test("duplicate or gapped claims fail; foreign scopes do not consume tiers", () 
     1,
   );
 });
-test("first reservation has no dice and does not mutate input", () => {
+test("first reservation requires dice, moves from position 1, and preserves input", () => {
   const s = deepFreeze(fixture());
-  const r = reservePrompt(s, "v", "new", null);
-  assert.equal(r.kind, "reserved");
-  assert.equal(r.resolution.prompt.number, 1);
+  reject(() => reservePrompt(s, "v", "new", null), "INVALID");
+  for (const [d10, d6, expected] of [
+    [5, 2, 4],
+    [1, 1, 1],
+    [1, 6, 1],
+  ]) {
+    const roll = { kind: "d10-d6", d10, d6 };
+    const r = reservePrompt(s, "v", "new", roll);
+    assert.equal(r.kind, "reserved");
+    assert.equal(r.resolution.prompt.number, expected);
+    assert.deepEqual(r.resolution.roll, roll);
+  }
   assert.equal(s.resolutions.length, 0);
-  reject(
-    () => reservePrompt(s, "v", "new", { kind: "d10-d6", d10: 1, d6: 1 }),
-    "INVALID",
-  );
+});
+test("legacy pending opening encounter resumes without rolling or changing claims", () => {
+  const r = reservePrompt(fixture(), "v", "legacy", {
+    kind: "d10-d6",
+    d10: 1,
+    d6: 1,
+  });
+  r.state.resolutions[0].roll = null;
+  const again = reservePrompt(r.state, "v", "ignored", null);
+  assert.equal(again.kind, "resumed");
+  assert.equal(again.state, r.state);
+  assert.equal(again.resolution.roll, null);
 });
 test("retry resumes pending prompt regardless of supplied replacement dice", () => {
-  const r = reservePrompt(fixture(), "v", "new", null);
+  const r = reservePrompt(fixture(), "v", "new", {
+    kind: "d10-d6",
+    d10: 1,
+    d6: 1,
+  });
   const again = reservePrompt(r.state, "v", "another", {
     kind: "d10-d6",
     d10: 10,
@@ -333,13 +354,17 @@ test("shared async reservations claim sequential entries across vampires", () =>
   s.game.mode = "epistolary";
   s.game.rules.promptScope = "game";
   s.vampires.push({ ...s.vampires[0], id: "v2" });
-  const a = reservePrompt(s, "v", "a", null),
-    b = reservePrompt(a.state, "v2", "b", null);
+  const a = reservePrompt(s, "v", "a", { kind: "d10-d6", d10: 1, d6: 1 }),
+    b = reservePrompt(a.state, "v2", "b", { kind: "d10-d6", d10: 1, d6: 1 });
   assert.equal(a.resolution.prompt.tier, 1);
   assert.equal(b.resolution.prompt.tier, 2);
 });
 test("resolved prompt advances next navigation from its actual selected number", () => {
-  let s = reservePrompt(fixture(), "v", "a", null).state;
+  let s = reservePrompt(fixture(), "v", "a", {
+    kind: "d10-d6",
+    d10: 1,
+    d6: 1,
+  }).state;
   s = markPromptResolved(s, "a", time);
   const r = reservePrompt(s, "v", "b", { kind: "d10-d6", d10: 5, d6: 1 });
   assert.equal(r.resolution.prompt.number, 5);
@@ -350,13 +375,19 @@ test("live turn and ended status block reservation", () => {
   const s = fixture();
   s.game.mode = "live";
   s.liveTurn = { gameId: "game", vampireId: "v2", turnNumber: "1" };
-  reject(() => reservePrompt(s, "v", "a", null), "TURN");
+  reject(
+    () => reservePrompt(s, "v", "a", { kind: "d10-d6", d10: 1, d6: 1 }),
+    "TURN",
+  );
   s.game.status = "ended";
-  reject(() => reservePrompt(s, "v", "a", null), "ENDED");
+  reject(
+    () => reservePrompt(s, "v", "a", { kind: "d10-d6", d10: 1, d6: 1 }),
+    "ENDED",
+  );
 });
 test("wrong dice scheme is rejected after first encounter", () => {
   const s = markPromptResolved(
-    reservePrompt(fixture(), "v", "a", null).state,
+    reservePrompt(fixture(), "v", "a", { kind: "d10-d6", d10: 1, d6: 1 }).state,
     "a",
     time,
   );

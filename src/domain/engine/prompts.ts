@@ -140,13 +140,7 @@ export function reservePrompt(
       r.gameId === state.game.id &&
       r.status === "resolved",
   );
-  requireRule(
-    first ? roll === null : roll !== null,
-    "INVALID",
-    first
-      ? "First encounter uses prompt 1 without dice"
-      : "A navigation roll is required",
-  );
+  requireRule(roll !== null, "INVALID", "A navigation roll is required");
   if (roll)
     requireRule(
       roll.kind === state.game.rules.dice,

@@ -81,6 +81,15 @@ export function CreationForm({
 }: {
   onSubmit: (input: CreationInput) => Promise<void>;
 }) {
+  const [step, setStep] = useState(0);
+  const steps = [
+    "Origin",
+    "Skills",
+    "Resources",
+    "Mortals",
+    "Transformation",
+    "Memories",
+  ];
   const [data, setData] = useState(blank),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
@@ -93,6 +102,10 @@ export function CreationForm({
         e.preventDefault();
         if (busy) return;
         setError("");
+        if (step < 5) {
+          setStep(step + 1);
+          return;
+        }
         const result = Creation.safeParse(data);
         if (!result.success) {
           setError(
@@ -114,226 +127,272 @@ export function CreationForm({
       {error && <ErrorNotice message={error} />}
       <fieldset disabled={busy} className="space-y-6 mt-6">
         <legend className="sr-only">Create your vampire</legend>
-        <Button variant="secondary" onClick={() => setData(example())}>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setData(example());
+            setStep(5);
+          }}
+        >
           Load an example character
         </Button>
-        <Panel title="Who were you?">
-          <div className="creation-grid">
-            <label>
-              Name
-              <input
-                required
-                maxLength={200}
-                value={data.name}
-                onChange={(e) => change({ name: e.target.value })}
-              />
-            </label>
-            <label>
-              Time and place
-              <input
-                value={data.chronology}
-                onChange={(e) => change({ chronology: e.target.value })}
-              />
-            </label>
-          </div>
-          <label>
-            Origin
-            <textarea
-              required
-              value={data.origin}
-              onChange={(e) => change({ origin: e.target.value })}
-            />
-          </label>
-        </Panel>
-        <Panel title="Three Skills">
-          <div className="space-y-4">
-            {data.skills.map((skill, i) => (
-              <label className="block" key={i}>
-                Skill {i + 1}
+        <div className="section-nav" role="group" aria-label="Creation steps">
+          {steps.map((label, i) => (
+            <button
+              type="button"
+              key={label}
+              aria-pressed={step === i}
+              onClick={() => setStep(i)}
+            >
+              {i + 1}. {label}
+            </button>
+          ))}
+        </div>
+        <p className="field-hint">
+          Step {step + 1} of 6 · Your entries remain while you move between
+          steps. Save your vampire with Begin this life on the final step.
+        </p>
+        {step === 0 && (
+          <Panel title="Who were you?">
+            <div className="creation-grid">
+              <label>
+                Name
                 <input
                   required
-                  value={skill}
+                  maxLength={200}
+                  value={data.name}
+                  onChange={(e) => change({ name: e.target.value })}
+                />
+              </label>
+              <label>
+                Time and place
+                <input
+                  value={data.chronology}
+                  onChange={(e) => change({ chronology: e.target.value })}
+                />
+              </label>
+            </div>
+            <label>
+              Origin
+              <textarea
+                required
+                value={data.origin}
+                onChange={(e) => change({ origin: e.target.value })}
+              />
+            </label>
+          </Panel>
+        )}
+        {step === 1 && (
+          <Panel title="Three Skills">
+            <div className="space-y-4">
+              {data.skills.map((skill, i) => (
+                <label className="block" key={i}>
+                  Skill {i + 1}
+                  <input
+                    required
+                    value={skill}
+                    onChange={(e) =>
+                      change({
+                        skills: data.skills.map((x, j) =>
+                          j === i ? e.target.value : x,
+                        ),
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          </Panel>
+        )}
+        {step === 2 && (
+          <Panel title="Three Resources">
+            <div className="space-y-4">
+              {data.resources.map((resource, i) => (
+                <div key={i}>
+                  <label>
+                    Resource {i + 1}
+                    <input
+                      required
+                      value={resource.description}
+                      onChange={(e) =>
+                        change({
+                          resources: data.resources.map((x, j) =>
+                            j === i ? { ...x, description: e.target.value } : x,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="checkbox-label mt-2">
+                    <input
+                      type="checkbox"
+                      checked={resource.stationary}
+                      onChange={(e) =>
+                        change({
+                          resources: data.resources.map((x, j) =>
+                            j === i
+                              ? { ...x, stationary: e.target.checked }
+                              : x,
+                          ),
+                        })
+                      }
+                    />{" "}
+                    Stationary
+                  </label>
+                </div>
+              ))}
+            </div>
+          </Panel>
+        )}
+        {step === 3 && (
+          <Panel title="People in your mortal life">
+            <div className="space-y-4">
+              {data.mortals.map((person, i) => (
+                <div className="creation-grid" key={i}>
+                  <label>
+                    Mortal {i + 1}: name
+                    <input
+                      required
+                      value={person.name}
+                      onChange={(e) =>
+                        change({
+                          mortals: data.mortals.map((x, j) =>
+                            j === i ? { ...x, name: e.target.value } : x,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Relationship and description
+                    <input
+                      required
+                      value={person.description}
+                      onChange={(e) =>
+                        change({
+                          mortals: data.mortals.map((x, j) =>
+                            j === i ? { ...x, description: e.target.value } : x,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+            <Button
+              variant="quiet"
+              disabled={data.mortals.length >= 12}
+              onClick={() =>
+                change({
+                  mortals: [...data.mortals, { name: "", description: "" }],
+                })
+              }
+            >
+              Add another mortal
+            </Button>
+          </Panel>
+        )}
+        {step === 4 && (
+          <Panel title="The one who changed you">
+            <div className="creation-grid">
+              <label>
+                Immortal’s name
+                <input
+                  required
+                  value={data.immortal.name}
                   onChange={(e) =>
                     change({
-                      skills: data.skills.map((x, j) =>
-                        j === i ? e.target.value : x,
-                      ),
+                      immortal: { ...data.immortal, name: e.target.value },
                     })
                   }
                 />
               </label>
-            ))}
-          </div>
-        </Panel>
-        <Panel title="Three Resources">
-          <div className="space-y-4">
-            {data.resources.map((resource, i) => (
-              <div key={i}>
-                <label>
-                  Resource {i + 1}
-                  <input
-                    required
-                    value={resource.description}
-                    onChange={(e) =>
-                      change({
-                        resources: data.resources.map((x, j) =>
-                          j === i ? { ...x, description: e.target.value } : x,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-                <label className="checkbox-label mt-2">
-                  <input
-                    type="checkbox"
-                    checked={resource.stationary}
-                    onChange={(e) =>
-                      change({
-                        resources: data.resources.map((x, j) =>
-                          j === i ? { ...x, stationary: e.target.checked } : x,
-                        ),
-                      })
-                    }
-                  />{" "}
-                  Stationary
-                </label>
-              </div>
-            ))}
-          </div>
-        </Panel>
-        <Panel title="People in your mortal life">
-          <div className="space-y-4">
-            {data.mortals.map((person, i) => (
-              <div className="creation-grid" key={i}>
-                <label>
-                  Mortal {i + 1}: name
-                  <input
-                    required
-                    value={person.name}
-                    onChange={(e) =>
-                      change({
-                        mortals: data.mortals.map((x, j) =>
-                          j === i ? { ...x, name: e.target.value } : x,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  Relationship and description
-                  <input
-                    required
-                    value={person.description}
-                    onChange={(e) =>
-                      change({
-                        mortals: data.mortals.map((x, j) =>
-                          j === i ? { ...x, description: e.target.value } : x,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            ))}
-          </div>
-          <Button
-            variant="quiet"
-            disabled={data.mortals.length >= 12}
-            onClick={() =>
-              change({
-                mortals: [...data.mortals, { name: "", description: "" }],
-              })
-            }
-          >
-            Add another mortal
+              <label>
+                Description
+                <input
+                  required
+                  value={data.immortal.description}
+                  onChange={(e) =>
+                    change({
+                      immortal: {
+                        ...data.immortal,
+                        description: e.target.value,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Your Mark
+                <input
+                  required
+                  value={data.mark}
+                  onChange={(e) => change({ mark: e.target.value })}
+                />
+              </label>
+              <label>
+                How you conceal it
+                <input
+                  value={data.concealment}
+                  onChange={(e) => change({ concealment: e.target.value })}
+                />
+              </label>
+            </div>
+          </Panel>
+        )}
+        {step === 5 && (
+          <Panel title="Five starting Memories">
+            <p className="field-hint">
+              First: your mortal history. Middle three: connect two traits in
+              each Experience. Last: your transformation and Mark.
+            </p>
+            <div className="space-y-6">
+              {data.memories.map((memory, i) => (
+                <div key={i}>
+                  <label>
+                    Memory {i + 1}: theme
+                    <input
+                      required
+                      value={memory.theme}
+                      onChange={(e) =>
+                        change({
+                          memories: data.memories.map((x, j) =>
+                            j === i ? { ...x, theme: e.target.value } : x,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Experience {i + 1}
+                    <textarea
+                      required
+                      value={memory.experience}
+                      onChange={(e) =>
+                        change({
+                          memories: data.memories.map((x, j) =>
+                            j === i ? { ...x, experience: e.target.value } : x,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              ))}
+            </div>
+          </Panel>
+        )}
+        <div className="step-actions">
+          {step > 0 && (
+            <Button variant="secondary" onClick={() => setStep(step - 1)}>
+              Back
+            </Button>
+          )}
+          <Button type="submit" disabled={busy}>
+            {busy ? "Saving…" : step < 5 ? "Continue" : "Begin this life"}
           </Button>
-        </Panel>
-        <Panel title="The one who changed you">
-          <div className="creation-grid">
-            <label>
-              Immortal’s name
-              <input
-                required
-                value={data.immortal.name}
-                onChange={(e) =>
-                  change({
-                    immortal: { ...data.immortal, name: e.target.value },
-                  })
-                }
-              />
-            </label>
-            <label>
-              Description
-              <input
-                required
-                value={data.immortal.description}
-                onChange={(e) =>
-                  change({
-                    immortal: { ...data.immortal, description: e.target.value },
-                  })
-                }
-              />
-            </label>
-            <label>
-              Your Mark
-              <input
-                required
-                value={data.mark}
-                onChange={(e) => change({ mark: e.target.value })}
-              />
-            </label>
-            <label>
-              How you conceal it
-              <input
-                value={data.concealment}
-                onChange={(e) => change({ concealment: e.target.value })}
-              />
-            </label>
-          </div>
-        </Panel>
-        <Panel title="Five starting Memories">
-          <p className="field-hint">
-            First: your mortal history. Middle three: connect two traits in each
-            Experience. Last: your transformation and Mark.
-          </p>
-          <div className="space-y-6">
-            {data.memories.map((memory, i) => (
-              <div key={i}>
-                <label>
-                  Memory {i + 1}: theme
-                  <input
-                    required
-                    value={memory.theme}
-                    onChange={(e) =>
-                      change({
-                        memories: data.memories.map((x, j) =>
-                          j === i ? { ...x, theme: e.target.value } : x,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  Experience {i + 1}
-                  <textarea
-                    required
-                    value={memory.experience}
-                    onChange={(e) =>
-                      change({
-                        memories: data.memories.map((x, j) =>
-                          j === i ? { ...x, experience: e.target.value } : x,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            ))}
-          </div>
-        </Panel>
-        <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Begin this life"}
-        </Button>
+        </div>
       </fieldset>
     </form>
   );

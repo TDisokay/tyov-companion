@@ -19,6 +19,7 @@ export function CharacterRecord({
   snapshot: s,
   vampireId,
 }: CharacterRecordProps) {
+  const [section, setSection] = useState("memories");
   const [shelf, setShelf] = useState<Shelf>("remembered");
   const vampire = s.vampires.find((v) => v.id === vampireId);
   if (!vampire) return <Empty>No character record is available.</Empty>;
@@ -100,7 +101,7 @@ export function CharacterRecord({
           <dd>{resources.filter((x) => x.state === "active").length}</dd>
         </div>
         <div>
-          <dt>Current prompt</dt>
+          <dt>Prompt position</dt>
           <dd>{String(vampire.currentPrompt).padStart(2, "0")}</dd>
         </div>
       </dl>
@@ -109,162 +110,209 @@ export function CharacterRecord({
           This chronicle has ended. {vampire.endingReason}
         </p>
       )}
-      <Panel
-        title="What remains of you"
-        eyebrow="I / Memories"
-        aside={<span className="small muted">{vampire.chronology}</span>}
-      >
-        <div className="shelf-nav" role="group" aria-label="Memory collection">
-          {shelves.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={shelf === item.id}
-              onClick={() => setShelf(item.id)}
-            >
-              {item.label} <span>{views[item.id].length}</span>
-            </button>
-          ))}
-        </div>
-        {shelf === "forgotten" && (
-          <p className="note">
-            These records belong to your archive. Your vampire no longer
-            remembers them.
-          </p>
-        )}
-        {shelf === "diary" && (
-          <p className="note">
-            These Memories live in an object you hold, outside your mind.
-          </p>
-        )}
-        <div className="memory-grid">
-          {views[shelf].map(memoryCard)}
-          {shelf === "remembered" &&
-            slots
-              .filter((slot) => !s.memories.some((m) => m.slotId === slot.id))
-              .map((slot) => (
-                <article className="memory-card vacant" key={slot.id}>
-                  <p className="eyebrow">Slot {slot.ordinal}</p>
-                  <h3>An unwritten Memory</h3>
-                  <p>Space for {slot.experienceCapacity} Experiences.</p>
-                  {slot.restriction && (
-                    <p className="small">{slot.restriction}</p>
-                  )}
-                </article>
-              ))}
-        </div>
-        {views[shelf].length === 0 && shelf !== "remembered" && (
-          <Empty>
-            No {shelves.find((x) => x.id === shelf)?.label.toLowerCase()}{" "}
-            Memories.
-          </Empty>
-        )}
-        {slots.some((x) => x.restriction) && (
-          <p className="small muted mt-4">
-            Thematic slots:{" "}
-            {slots
-              .filter((x) => x.restriction)
-              .map((x) => `Slot ${x.ordinal}: ${x.restriction}`)
-              .join("; ")}
-          </p>
-        )}
-      </Panel>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="What you have become" eyebrow="II / Skills">
-          <ul className="trait-list">
-            {skills.map((skill) => (
-              <li
-                key={skill.id}
-                className={skill.state === "lost" ? "lost" : ""}
-              >
-                <span className="skill-mark" aria-hidden="true">
-                  {skill.checked ? "☒" : "☐"}
-                </span>
-                <span>
-                  {skill.description}
-                  <small>
-                    {skill.state === "lost"
-                      ? "Lost"
-                      : skill.checked
-                        ? "Checked — part of who you are"
-                        : "Unchecked — available to use"}
-                  </small>
-                </span>
-              </li>
-            ))}
-          </ul>
-          {!skills.length && <Empty>No Skills recorded.</Empty>}
-        </Panel>
-        <Panel title="What you still possess" eyebrow="III / Resources">
-          <ul className="trait-list">
-            {resources.map((resource) => (
-              <li
-                key={resource.id}
-                className={resource.state === "lost" ? "lost" : ""}
-              >
-                <span>
-                  {resource.description}
-                  <small>
-                    {resource.state === "lost"
-                      ? "Lost"
-                      : resource.kind === "diary"
-                        ? `Diary · ${s.memories.filter((m) => m.containerId === resource.id).length}/4 Memories`
-                        : resource.stationary
-                          ? "Stationary"
-                          : "Portable"}
-                  </small>
-                </span>
-              </li>
-            ))}
-          </ul>
-          {!resources.length && <Empty>No Resources recorded.</Empty>}
-        </Panel>
+      <div className="section-nav" role="group" aria-label="Record sections">
+        <button
+          type="button"
+          aria-pressed={section === "memories"}
+          onClick={() => setSection("memories")}
+        >
+          Memories
+        </button>
+        <button
+          type="button"
+          aria-pressed={section === "traits"}
+          onClick={() => setSection("traits")}
+        >
+          Skills & Marks
+          {s.game.mode === "solo" ? " · Possessions & People" : ""}
+        </button>
       </div>
-      <Panel title="The signs you cannot erase" eyebrow="IV / Marks">
-        <ul className="trait-list">
-          {marks.map((mark) => (
-            <li key={mark.id} className={mark.state === "lost" ? "lost" : ""}>
-              <span>
-                {mark.description}
-                <small>
-                  {mark.state === "lost"
-                    ? "Lost"
-                    : mark.concealment || "No concealment recorded."}
-                </small>
-              </span>
-            </li>
-          ))}
-        </ul>
-        {!marks.length && <Empty>No Marks recorded.</Empty>}
-      </Panel>
-      <Panel title="The lives tangled with yours" eyebrow="V / Characters">
-        <div className="character-grid">
-          {s.characters.map((person) => (
-            <article key={person.id}>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className={person.status === "dead" ? "lost" : ""}>
-                  {person.name}
-                </h3>
-                <Badge>
-                  {person.status === "alive" ? person.mortality : person.status}
-                </Badge>
-              </div>
-              <p>{person.description}</p>
-              {s.relationships
-                .filter(
-                  (r) =>
-                    r.characterId === person.id && r.vampireId === vampireId,
-                )
-                .map((r) => (
-                  <p className="small muted" key={r.vampireId}>
-                    {r.description}
-                  </p>
+      {section === "memories" && (
+        <Panel
+          title="What remains of you"
+          eyebrow="I / Memories"
+          aside={<span className="small muted">{vampire.chronology}</span>}
+        >
+          <div
+            className="shelf-nav"
+            role="group"
+            aria-label="Memory collection"
+          >
+            {shelves.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={shelf === item.id}
+                onClick={() => setShelf(item.id)}
+              >
+                {item.label} <span>{views[item.id].length}</span>
+              </button>
+            ))}
+          </div>
+          {shelf === "forgotten" && (
+            <p className="note">
+              These records belong to your archive. Your vampire no longer
+              remembers them.
+            </p>
+          )}
+          {shelf === "diary" && (
+            <p className="note">
+              These Memories live in an object you hold, outside your mind.
+            </p>
+          )}
+          <div className="memory-grid">
+            {views[shelf].map(memoryCard)}
+            {shelf === "remembered" &&
+              slots
+                .filter((slot) => !s.memories.some((m) => m.slotId === slot.id))
+                .map((slot) => (
+                  <article className="memory-card vacant" key={slot.id}>
+                    <p className="eyebrow">Slot {slot.ordinal}</p>
+                    <h3>An unwritten Memory</h3>
+                    <p>Space for {slot.experienceCapacity} Experiences.</p>
+                    {slot.restriction && (
+                      <p className="small">{slot.restriction}</p>
+                    )}
+                  </article>
                 ))}
-            </article>
-          ))}
-        </div>
-        {!s.characters.length && <Empty>No Characters recorded.</Empty>}
-      </Panel>
+          </div>
+          {views[shelf].length === 0 && shelf !== "remembered" && (
+            <Empty>
+              No {shelves.find((x) => x.id === shelf)?.label.toLowerCase()}{" "}
+              Memories.
+            </Empty>
+          )}
+          {slots.some((x) => x.restriction) && (
+            <p className="small muted mt-4">
+              Thematic slots:{" "}
+              {slots
+                .filter((x) => x.restriction)
+                .map((x) => `Slot ${x.ordinal}: ${x.restriction}`)
+                .join("; ")}
+            </p>
+          )}
+        </Panel>
+      )}
+      {section === "traits" && (
+        <>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Panel title="What you have become" eyebrow="II / Skills">
+              <ul className="trait-list">
+                {skills.map((skill) => (
+                  <li
+                    key={skill.id}
+                    className={skill.state === "lost" ? "lost" : ""}
+                  >
+                    <span className="skill-mark" aria-hidden="true">
+                      {skill.checked ? "☒" : "☐"}
+                    </span>
+                    <span>
+                      {skill.description}
+                      <small>
+                        {skill.state === "lost"
+                          ? "Lost"
+                          : skill.checked
+                            ? "Checked — part of who you are"
+                            : "Unchecked — available to use"}
+                      </small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {!skills.length && <Empty>No Skills recorded.</Empty>}
+            </Panel>
+            {s.game.mode === "solo" && (
+              <Panel title="What you still possess" eyebrow="III / Resources">
+                <ul className="trait-list">
+                  {resources.map((resource) => (
+                    <li
+                      key={resource.id}
+                      className={resource.state === "lost" ? "lost" : ""}
+                    >
+                      <span>
+                        {resource.description}
+                        <small>
+                          {resource.state === "lost"
+                            ? "Lost"
+                            : resource.kind === "diary"
+                              ? `Diary · ${s.memories.filter((m) => m.containerId === resource.id).length}/4 Memories`
+                              : resource.stationary
+                                ? "Stationary"
+                                : "Portable"}
+                        </small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {!resources.length && <Empty>No Resources recorded.</Empty>}
+              </Panel>
+            )}
+          </div>
+          <Panel title="The signs you cannot erase" eyebrow="IV / Marks">
+            <ul className="trait-list">
+              {marks.map((mark) => (
+                <li
+                  key={mark.id}
+                  className={mark.state === "lost" ? "lost" : ""}
+                >
+                  <span>
+                    {mark.description}
+                    <small>
+                      {mark.state === "lost"
+                        ? "Lost"
+                        : mark.concealment || "No concealment recorded."}
+                    </small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {!marks.length && <Empty>No Marks recorded.</Empty>}
+          </Panel>
+          {s.game.mode === "solo" && (
+            <Panel
+              title="The lives tangled with yours"
+              eyebrow="V / Characters"
+            >
+              <div className="character-grid">
+                {s.characters.map((person) => (
+                  <article key={person.id}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className={person.status === "dead" ? "lost" : ""}>
+                        {person.name}
+                      </h3>
+                      <Badge>
+                        {person.status === "alive"
+                          ? person.mortality
+                          : person.status}
+                      </Badge>
+                    </div>
+                    <p>{person.description}</p>
+                    {s.relationships
+                      .filter(
+                        (r) =>
+                          r.characterId === person.id &&
+                          r.vampireId === vampireId &&
+                          r.description !== person.description,
+                      )
+                      .map((r) => (
+                        <p className="small muted" key={r.vampireId}>
+                          {r.description}
+                        </p>
+                      ))}
+                  </article>
+                ))}
+              </div>
+              {!s.characters.length && <Empty>No Characters recorded.</Empty>}
+            </Panel>
+          )}
+          {s.game.mode !== "solo" && (
+            <p className="note">
+              Characters, their relationships, and Resources are in the Shared
+              tab.
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 }

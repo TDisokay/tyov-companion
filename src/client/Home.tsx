@@ -15,11 +15,6 @@ export function Home() {
   }, []);
   return (
     <div className="home">
-      <nav className="home-nav">
-        <Link href="/">Solo chronicles</Link>
-        <Link href="/rooms">Multiplayer</Link>
-        <Link href="/login">Account</Link>
-      </nav>
       <p className="eyebrow">
         Thousand Year Old Vampire · an unofficial companion
       </p>
