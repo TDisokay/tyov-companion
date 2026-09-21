@@ -29,6 +29,12 @@ export async function api(path: string, body?: unknown) {
     cache: "no-store",
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Request failed.");
+  if (!response.ok) {
+    const reference =
+      typeof result.reference === "string"
+        ? ` Reference: ${result.reference}`
+        : "";
+    throw new Error(`${result.error || "Request failed."}${reference}`);
+  }
   return result;
 }

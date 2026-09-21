@@ -6,6 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   createRoom,
   joinRoom,
+  listRooms,
   readRoom,
   roomCommand,
 } from "../../dist/server/rooms.js";
@@ -75,6 +76,14 @@ test("room service authorization, invitations, idempotency, stale revisions, pri
       diceCount: 1,
     };
     const room = await createRoom(owner, input, run);
+    assert.deepEqual(await listRooms(owner.id, run), [
+      {
+        id: room.id,
+        title: input.title,
+        mode: input.mode,
+        status: "creation",
+      },
+    ]);
     assert.deepEqual(await createRoom(owner, input, run), room);
     await assert.rejects(
       createRoom(owner, { ...input, title: "Different" }, run),

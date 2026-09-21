@@ -67,14 +67,7 @@ async function bump(
   const revision = String(rows[0]!.revision);
   await db.query(
     "insert into public.logs(id,room_id,revision,event_index,actor_id,kind,payload) values($1,$2,$3,0,$4,$5,$6::jsonb)",
-    [
-      randomUUID(),
-      id,
-      revision,
-      user,
-      "activity",
-      { summary, ...details },
-    ],
+    [randomUUID(), id, revision, user, "activity", { summary, ...details }],
   );
   return revision;
 }
@@ -170,11 +163,12 @@ export async function joinRoom(user: User, raw: unknown, run = transaction) {
   });
 }
 export async function listRooms(user: string, run = transaction) {
-  return run((db) =>
-    db.query(
-      "select r.id,r.title,r.mode,r.status from public.rooms r join public.room_members m on m.room_id=r.id where m.user_id=$1 and m.active order by r.created_at desc",
-      [user],
-    ),
+  return run((db) => listRoomsQuery(db, user));
+}
+export async function listRoomsQuery(db: Queryable, user: string) {
+  return db.query(
+    "select r.id,r.title,r.mode,r.status from public.rooms r join public.room_members m on m.room_id=r.id where m.user_id=$1 and m.active order by r.created_at desc",
+    [user],
   );
 }
 export async function readRoom(id: string, user: string, run = transaction) {

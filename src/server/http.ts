@@ -1,7 +1,11 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { ZodError } from "zod";
-import { transaction, type Queryable } from "./sql.ts";
+import {
+  DatabaseConfigurationError,
+  transaction,
+  type Queryable,
+} from "./sql.ts";
 export class HttpError extends Error {
   constructor(
     public status: number,
@@ -68,21 +72,50 @@ export async function handle(work: () => Promise<unknown>) {
     });
   } catch (e) {
     const status =
-      e instanceof HttpError ? e.status : e instanceof ZodError ? 400 : 500;
+      e instanceof HttpError
+        ? e.status
+        : e instanceof ZodError
+          ? 400
+          : e instanceof DatabaseConfigurationError
+            ? 503
+            : 500;
     const message =
       e instanceof HttpError
         ? e.message
         : e instanceof ZodError
           ? "Some fields are invalid. Check your entries."
-          : "The request could not be completed. Your changes were not saved.";
-    if (status === 500)
-      console.error(
-        "TYOV request failed",
-        e instanceof Error ? e.name : "unknown",
+          : e instanceof DatabaseConfigurationError
+            ? e.message
+            : "The request could not be completed. Your changes were not saved.";
+    if (status === 500) {
+      const reference = crypto.randomUUID().slice(0, 8);
+      console.error("TYOV request failed", {
+        reference,
+        ...safeErrorDetails(e),
+      });
+      return Response.json(
+        { error: message, reference },
+        { status, headers: { "Cache-Control": "no-store" } },
       );
+    }
     return Response.json(
       { error: message },
       { status, headers: { "Cache-Control": "no-store" } },
     );
   }
+}
+
+function safeErrorDetails(error: unknown) {
+  if (!error || typeof error !== "object") return { name: "unknown" };
+  const value = error as Record<string, unknown>;
+  const text = (key: string) =>
+    typeof value[key] === "string" ? value[key] : undefined;
+  return {
+    name: error instanceof Error ? error.name : "unknown",
+    code: text("code"),
+    severity: text("severity"),
+    table: text("table_name") ?? text("table"),
+    constraint: text("constraint_name") ?? text("constraint"),
+    routine: text("routine"),
+  };
 }
