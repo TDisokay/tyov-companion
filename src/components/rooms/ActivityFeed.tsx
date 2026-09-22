@@ -11,8 +11,6 @@ export interface ActivityItem {
 export function ActivityFeed({ items }: { items: readonly ActivityItem[] }) {
   return (
     <section className="activity-feed" aria-label="Activity log">
-      <p className="eyebrow">The passing hours</p>
-      <h2>Recent traces</h2>
       <ol aria-live="polite" aria-relevant="additions">
         {items.map((item) => (
           <li key={item.id}>

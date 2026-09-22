@@ -26,6 +26,8 @@ const labels: Record<EffectInput["kind"], string> = {
   rewriteMark: "Rewrite a Mark",
   gainCharacter: "Create a Character",
   updateCharacter: "Update a Character",
+  loseCharacter: "Lose a Character",
+  killCharacter: "Kill a Character",
   forgetMemory: "Forget a Memory",
   permanentMemory: "Make a Memory permanent",
   rewriteExperience: "Rewrite an Experience",
@@ -112,7 +114,9 @@ export function EffectEditor({
         .filter((x) => x.vampireId === vampireId && x.state === "active")
         .map((x) => ({ id: x.id, label: x.description }));
     if (kind.includes("Character"))
-      return current.characters.map((x) => ({ id: x.id, label: x.name }));
+      return current.characters
+        .filter((x) => !x.representsVampireId)
+        .map((x) => ({ id: x.id, label: x.name }));
     if (kind.includes("Experience"))
       return current.experiences
         .filter((x) => x.vampireId === vampireId && x.state === "active")
@@ -153,13 +157,33 @@ export function EffectEditor({
                 )
               }
             >
-              {effectKinds
-                .filter((k) => k !== "stealResource" || s.game.rules.allowTheft)
-                .map((k) => (
-                  <option key={k} value={k}>
-                    {labels[k]}
-                  </option>
-                ))}
+              {[
+                "Skill",
+                "Resource",
+                "Mark",
+                "Character",
+                "Memory",
+                "Experience",
+                "Slot",
+                "Vampire",
+              ].map((group) => (
+                <optgroup
+                  key={group}
+                  label={group === "Vampire" ? "Ending" : group + " changes"}
+                >
+                  {effectKinds
+                    .filter(
+                      (k) =>
+                        k.toLowerCase().includes(group.toLowerCase()) &&
+                        (k !== "stealResource" || s.game.rules.allowTheft),
+                    )
+                    .map((k) => (
+                      <option key={k} value={k}>
+                        {labels[k]}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
             </select>
           </label>
           {![
@@ -214,7 +238,7 @@ export function EffectEditor({
               />
             </label>
           )}
-          {effect.kind.includes("Character") && (
+          {["gainCharacter", "updateCharacter"].includes(effect.kind) && (
             <>
               <label>
                 Mortality

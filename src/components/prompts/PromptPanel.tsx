@@ -87,7 +87,7 @@ export function PromptPanel({
     <div className="space-y-6">
       <header>
         <p className="eyebrow">A page in the long night</p>
-        <h1>Answer the years.</h1>
+        <h1>Through the years.</h1>
         <p className="lede">
           An event becomes an Experience. Decide what deserves to remain.
         </p>
@@ -194,10 +194,6 @@ export function PromptPanel({
             {step === 1 && (
               <Panel title="Put it into words" eyebrow="The response">
                 <label htmlFor={`${uid}-experience`}>Experience</label>
-                <p id={`${uid}-hint`} className="field-hint">
-                  One evocative sentence: what happened, and why it matters to
-                  your vampire.
-                </p>
                 <textarea
                   id={`${uid}-experience`}
                   required={!omitExperience}
@@ -209,6 +205,10 @@ export function PromptPanel({
                   aria-describedby={`${uid}-hint`}
                   placeholder="I returned to the city of my birth; even its name had changed."
                 />
+                <p id={`${uid}-hint`} className="field-hint">
+                  One evocative sentence: What happened? Why it matters to
+                  your vampire?
+                </p>
                 <label htmlFor={`${uid}-journal`} className="mt-5">
                   {letterRequired
                     ? "Letter to the other vampires"

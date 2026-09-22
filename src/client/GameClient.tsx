@@ -48,6 +48,14 @@ export function GameClient({
     [note, setNote] = useState(""),
     [viewId, setViewId] = useState("");
   const [journalBody, setJournalBody] = useState("");
+  const [notifications, setNotifications] = useState<
+    { id: string; text: string }[]
+  >([]);
+  const [unread, setUnread] = useState(0);
+  const seenRevision = useRef<bigint | null>(null);
+  const [chronology, setChronology] = useState("");
+  const [region, setRegion] = useState("");
+  const [editingTime, setEditingTime] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
   const cached = useRef<{ signature: string; body: unknown } | null>(null);
   const lock = useRef(false);
@@ -210,6 +218,45 @@ export function GameClient({
     );
     return () => clearTimeout(timer);
   }, [draft, draftReady, draftKey, effects, omit, note, pending]);
+  useEffect(() => {
+    if (!state) return;
+    const revision = BigInt(state.game.revision);
+    const previous = seenRevision.current;
+    seenRevision.current = revision;
+    if (previous === null || revision <= previous) return;
+    const additions = state.logs.filter(
+      (log) =>
+        BigInt(log.revision) > previous &&
+        ![
+          "Rotated the invitation.",
+          "Created the room.",
+          "A player joined.",
+          "A player left the room.",
+        ].includes(String(log.payload.summary ?? "")),
+    );
+    if (!additions.length) return;
+    setNotifications((old) =>
+      [
+        ...old,
+        ...additions.map((log) => ({
+          id: log.id,
+          text: String(log.payload.summary ?? log.kind),
+        })),
+      ].slice(-5),
+    );
+    if (page !== "activity") setUnread((n) => n + additions.length);
+  }, [state, page]);
+  async function exportJournal() {
+    try {
+      const full =
+        mode === "room"
+          ? ((await api(`/api/rooms/${id}`)).state as GameSnapshot)
+          : state!;
+      download("tyov-journal.md", journalMarkdown(full), "text/markdown");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Export failed.");
+    }
+  }
   async function send(command: GameCommand) {
     if (lock.current || !state) return;
     lock.current = true;
@@ -291,7 +338,12 @@ export function GameClient({
   let placementState = state,
     projectionError = "";
   const effectStages: GameSnapshot[] = [state];
-  if (pending && own && !effects.some((e) => e.kind === "stealResource")) {
+  if (
+    page === "prompt" &&
+    pending &&
+    own &&
+    !effects.some((e) => e.kind === "stealResource")
+  ) {
     for (let count = 1; count <= effects.length; count++) {
       try {
         const projected = executeGame(
@@ -372,16 +424,7 @@ export function GameClient({
       <div className="runtime-header">
         <h2>{state.game.title}</h2>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            onClick={() =>
-              download(
-                "tyov-journal.md",
-                journalMarkdown(currentState),
-                "text/markdown",
-              )
-            }
-          >
+          <Button variant="primary" onClick={() => void exportJournal()}>
             Export journal
           </Button>
           {mode === "solo" && (
@@ -405,6 +448,93 @@ export function GameClient({
           </Button>
         </div>
       </div>
+      <section className="timeline-panel" aria-label="Story timeline">
+        <div>
+          <p className="eyebrow">In-world time</p>
+          <strong>
+            {state.game.chronology || own?.chronology || "Date not set"}
+          </strong>
+          {state.game.region && <span> · {state.game.region}</span>}
+        </div>
+        {(mode === "solo" || meta?.ownerId === userId) &&
+          state.game.status !== "ended" && (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setChronology(state.game.chronology || own?.chronology || "");
+                setRegion(state.game.region);
+                setEditingTime(!editingTime);
+              }}
+            >
+              Update story time
+            </Button>
+          )}
+        {editingTime && (
+          <form
+            className="timeline-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send({ kind: "setTimeline", chronology, region })
+                .then(() => setEditingTime(false))
+                .catch(() => {});
+            }}
+          >
+            <label>
+              Current date or era
+              <input
+                required
+                maxLength={200}
+                placeholder="e.g. Winter, 1450 — twenty years later"
+                value={chronology}
+                onChange={(e) => setChronology(e.target.value)}
+              />
+            </label>
+            <label>
+              Current place
+              <input
+                maxLength={200}
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                placeholder="e.g. Venice"
+              />
+            </label>
+            <Button type="submit" disabled={saving || !chronology.trim()}>
+              Save story time
+            </Button>
+          </form>
+        )}
+      </section>
+      <aside
+        className="activity-notifications"
+        aria-live="polite"
+        aria-label="Activity notifications"
+      >
+        {notifications.map((n) => (
+          <div className="activity-toast" key={n.id}>
+            <span>{n.text}</span>
+            <Button
+              variant="quiet"
+              disabled={saving}
+              onClick={() => {
+                setPage("activity");
+                setUnread(0);
+                setNotifications([]);
+              }}
+            >
+              View activity
+            </Button>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() =>
+                setNotifications((old) => old.filter((x) => x.id !== n.id))
+              }
+            >
+              ×
+            </button>
+          </div>
+        ))}
+      </aside>
       {error && <ErrorNotice message={error} />}
       {state.game.status === "creation" && mode === "room" && (
         <p className="note">
@@ -435,10 +565,12 @@ export function GameClient({
             ).map((p) => (
               <Button
                 key={p}
+                disabled={saving}
                 variant={page === p ? "primary" : "secondary"}
                 aria-pressed={page === p}
                 onClick={() => {
                   setPage(p);
+                  if (p === "activity") setUnread(0);
                   document
                     .querySelector(".runtime-header")
                     ?.scrollIntoView({ block: "start" });
@@ -453,7 +585,7 @@ export function GameClient({
                       : p === "shared"
                         ? "Shared"
                         : p === "activity"
-                          ? "Activity"
+                          ? `Activity${unread ? ` (${unread})` : ""}`
                           : "Room"}
               </Button>
             ))}
@@ -475,209 +607,235 @@ export function GameClient({
           )}
           <div className="runtime-layout">
             <main>
-              {page === "shared" && <SharedPools snapshot={state} />}
-              {page === "activity" && (
-                <Panel title="Recent activity">
-                  <ActivityFeed items={items} />
-                </Panel>
-              )}
-              {page === "record" && selected && (
-                <CharacterRecord snapshot={state} vampireId={selected.id} />
-              )}
-              {page === "prompt" && own && (
-                <PromptPanel
-                  snapshot={placementState}
-                  vampireId={own.id}
-                  draft={draft}
-                  onDraftChange={setDraft}
-                  onReserve={() => send({ kind: "reserve" })}
-                  onResolve={(d) => {
-                    if (!pending) throw new Error("No prompt is pending.");
-                    return send({
-                      kind: "resolve",
-                      resolutionId: pending.id,
-                      draft: { ...d, effectsConfirmed: true },
-                      effects,
-                      omitExperience: omit,
-                      exceptionNote: note,
-                    });
-                  }}
-                  canAct={canAct}
-                  saving={saving || !draftReady}
-                  blockedReason={
-                    state.game.status === "creation"
-                      ? "Wait for the owner to start the chronicle."
-                      : !online
-                        ? "You are offline. Reconnect to continue."
-                        : state.game.mode === "live"
-                          ? `Current turn: ${state.vampires.find((v) => v.id === state.liveTurn?.vampireId)?.name ?? "none"}`
-                          : "Your vampire cannot act right now."
-                  }
-                  omitExperience={omit}
-                  effectControls={
-                    <>
-                      {projectionError && (
-                        <p role="status" className="note">
-                          Complete trait changes: {projectionError}
+                <>
+                  {page === "shared" && <SharedPools snapshot={state} />}
+                  {page === "activity" && (
+                    <Panel title="Recent activity" eyebrow="The passsing hour">
+                      <ActivityFeed items={items} />
+                    </Panel>
+                  )}
+                  {page === "record" && selected && (
+                    <CharacterRecord snapshot={state} vampireId={selected.id} />
+                  )}
+                  {page === "prompt" && own && (
+                    <PromptPanel
+                      snapshot={placementState}
+                      vampireId={own.id}
+                      draft={draft}
+                      onDraftChange={setDraft}
+                      onReserve={() => send({ kind: "reserve" })}
+                      onResolve={(d) => {
+                        if (!pending) throw new Error("No prompt is pending.");
+                        return send({
+                          kind: "resolve",
+                          resolutionId: pending.id,
+                          draft: { ...d, effectsConfirmed: true },
+                          effects,
+                          omitExperience: omit,
+                          exceptionNote: note,
+                        });
+                      }}
+                      canAct={canAct}
+                      saving={saving || !draftReady}
+                      blockedReason={
+                        state.game.status === "creation"
+                          ? "Wait for the owner to start the chronicle."
+                          : !online
+                            ? "You are offline. Reconnect to continue."
+                            : state.game.mode === "live"
+                              ? `Current turn: ${state.vampires.find((v) => v.id === state.liveTurn?.vampireId)?.name ?? "none"}`
+                              : "Your vampire cannot act right now."
+                      }
+                      omitExperience={omit}
+                      effectControls={
+                        <>
+                          {projectionError && (
+                            <p role="status" className="note">
+                              Complete trait changes: {projectionError}
+                            </p>
+                          )}
+                          <EffectEditor
+                            stages={effectStages}
+                            snapshot={state}
+                            vampireId={own.id}
+                            values={effects}
+                            onChange={setEffects}
+                            omit={omit}
+                            setOmit={setOmit}
+                            note={note}
+                            setNote={setNote}
+                          />
+                        </>
+                      }
+                    />
+                  )}
+                  {page === "journal" && (
+                    <Panel title="Letters and Accounts">
+                      {own && (
+                        <form
+                          className="space-y-3 mb-6"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void send({
+                              kind: "writeJournal",
+                              body: journalBody,
+                            })
+                              .then(() => setJournalBody(""))
+                              .catch(() => {});
+                          }}
+                        >
+                          <label>
+                            Add a letter or an account
+                            <textarea
+                              required
+                              maxLength={20000}
+                              rows={5}
+                              value={journalBody}
+                              onChange={(e) => setJournalBody(e.target.value)}
+                            />
+                          </label>
+                          <Button
+                            type="submit"
+                            disabled={saving || !journalBody.trim()}
+                          >
+                            Save account
+                          </Button>
+                        </form>
+                      )}
+                      {!state.journal.length && (
+                        <p>No entries have been written yet.</p>
+                      )}
+                      {[...state.journal]
+                        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                        .map((j) => {
+                          const resolution = state.resolutions.find(
+                            (r) => r.id === j.resolutionId,
+                          );
+                          return (
+                            <details
+                              key={j.id}
+                              className="journal-entry journal-card"
+                            >
+                              <summary>
+                                <strong>
+                                  {state.vampires.find(
+                                    (v) => v.id === j.vampireId,
+                                  )?.name ?? "Unknown author"}
+                                </strong>
+                                <span className="journal-context">
+                                  {j.chronology || "Story date not recorded"} ·{" "}
+                                  {j.region || "Place not recorded"}
+                                </span>
+                                <span className="journal-context">
+                                  {resolution
+                                    ? `Prompt ${resolution.prompt.number}, entry ${resolution.prompt.tier}`
+                                    : "Freeform account"}
+                                </span>
+                                <span className="journal-preview">
+                                  {j.body.slice(0, 180)}
+                                  {j.body.length > 180 ? "…" : ""}
+                                </span>
+                                <span className="field-hint">
+                                  Open / close account
+                                </span>
+                              </summary>
+                              <p className="journal-body">{j.body}</p>
+                            </details>
+                          );
+                        })}
+                    </Panel>
+                  )}
+                  {page === "room" && meta && (
+                    <Panel title="Around the table">
+                      <ul className="member-list">
+                        {meta.members.map((m) => (
+                          <li key={m.userId}>
+                            {state.vampires.find((v) => v.playerId === m.userId)
+                              ?.name ?? "Creating a vampire"}
+                            {m.userId === userId ? " (you)" : ""}
+                            {m.userId === meta.ownerId ? " · Owner" : ""}
+                          </li>
+                        ))}
+                      </ul>
+                      {code && (
+                        <p className="note">
+                          Invitation code: <strong>{code}</strong>
+                          <br />
+                          Expires in seven days. Share it with your group.
                         </p>
                       )}
-                      <EffectEditor
-                        stages={effectStages}
-                        snapshot={state}
-                        vampireId={own.id}
-                        values={effects}
-                        onChange={setEffects}
-                        omit={omit}
-                        setOmit={setOmit}
-                        note={note}
-                        setNote={setNote}
-                      />
-                    </>
-                  }
-                />
-              )}
-              {page === "journal" && (
-                <Panel title="Letters and longer accounts">
-                  {own && (
-                    <form
-                      className="space-y-3 mb-6"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void send({ kind: "writeJournal", body: journalBody })
-                          .then(() => setJournalBody(""))
-                          .catch(() => {});
-                      }}
-                    >
-                      <label>
-                        Add an account or ending
-                        <textarea
-                          required
-                          maxLength={20000}
-                          rows={5}
-                          value={journalBody}
-                          onChange={(e) => setJournalBody(e.target.value)}
-                        />
-                      </label>
-                      <p className="field-hint">
-                        {state.game.mode === "epistolary"
-                          ? "This letter is shared with the room."
-                          : "This entry is private."}
-                      </p>
-                      <Button
-                        type="submit"
-                        disabled={saving || !journalBody.trim()}
-                      >
-                        Save account
-                      </Button>
-                    </form>
-                  )}
-                  {!state.journal.length && (
-                    <p>No entries have been written yet.</p>
-                  )}
-                  {state.journal.map((j) => (
-                    <article key={j.id} className="journal-entry">
-                      <span className="letter-title">
-                        {state.vampires.find((v) => v.id === j.vampireId)?.name}{" "}
-                        · {j.format} ·{" "}
-                        {j.visibility === "room"
-                          ? "Shared with room"
-                          : "Private"}
-                      </span>
-                      <p>{j.body}</p>
-                    </article>
-                  ))}
-                </Panel>
-              )}
-              {page === "room" && meta && (
-                <Panel title="Around the table">
-                  <ul className="member-list">
-                    {meta.members.map((m) => (
-                      <li key={m.userId}>
-                        {state.vampires.find((v) => v.playerId === m.userId)
-                          ?.name ?? "Creating a vampire"}
-                        {m.userId === userId ? " (you)" : ""}
-                        {m.userId === meta.ownerId ? " · Owner" : ""}
-                      </li>
-                    ))}
-                  </ul>
-                  {code && (
-                    <p className="note">
-                      Invitation code: <strong>{code}</strong>
-                      <br />
-                      Expires in seven days. Share it with your group.
-                    </p>
-                  )}
-                  {state.game.status === "creation" &&
-                    meta.members.length < 2 && (
-                      <p className="note">
-                        Invite at least one other player. Two players must join
-                        and everyone must create a vampire before the chronicle
-                        can begin.
-                      </p>
-                    )}
-                  {meta.ownerId === userId ? (
-                    <div className="flex flex-wrap gap-3">
-                      {state.game.status === "creation" && (
-                        <>
-                          <Button
-                            disabled={
-                              saving ||
-                              meta.members.length < 2 ||
-                              meta.members.some(
-                                (member) =>
-                                  !state.vampires.some(
-                                    (v) => v.playerId === member.userId,
-                                  ),
-                              )
-                            }
-                            onClick={() => act({ kind: "start" })}
-                          >
-                            Start chronicle
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            disabled={saving}
-                            onClick={() => act({ kind: "rotateInvite" })}
-                          >
-                            Rotate invitation
-                          </Button>
-                        </>
-                      )}
-                      {state.game.status !== "ended" && (
+                      {state.game.status === "creation" &&
+                        meta.members.length < 2 && (
+                          <p className="note">
+                            Invite at least one other player. Two players must
+                            join and everyone must create a vampire before the
+                            chronicle can begin.
+                          </p>
+                        )}
+                      {meta.ownerId === userId ? (
+                        <div className="flex flex-wrap gap-3">
+                          {state.game.status === "creation" && (
+                            <>
+                              <Button
+                                disabled={
+                                  saving ||
+                                  meta.members.length < 2 ||
+                                  meta.members.some(
+                                    (member) =>
+                                      !state.vampires.some(
+                                        (v) => v.playerId === member.userId,
+                                      ),
+                                  )
+                                }
+                                onClick={() => act({ kind: "start" })}
+                              >
+                                Start chronicle
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                disabled={saving}
+                                onClick={() => act({ kind: "rotateInvite" })}
+                              >
+                                Rotate invitation
+                              </Button>
+                            </>
+                          )}
+                          {state.game.status !== "ended" && (
+                            <Button
+                              variant="primary"
+                              disabled={saving}
+                              onClick={() => {
+                                if (
+                                  confirm(
+                                    "Close this room for everyone? Existing records remain readable.",
+                                  )
+                                )
+                                  act({ kind: "close" });
+                              }}
+                            >
+                              Close room
+                            </Button>
+                          )}
+                        </div>
+                      ) : (
                         <Button
                           variant="quiet"
                           disabled={saving}
                           onClick={() => {
                             if (
                               confirm(
-                                "Close this room for everyone? Existing records remain readable.",
+                                "Leave this room? Your vampire remains in its archive and you lose room access.",
                               )
                             )
-                              act({ kind: "close" });
+                              act({ kind: "leave" });
                           }}
                         >
-                          Close room
+                          Leave room
                         </Button>
                       )}
-                    </div>
-                  ) : (
-                    <Button
-                      variant="quiet"
-                      disabled={saving}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            "Leave this room? Your vampire remains in its archive and you lose room access.",
-                          )
-                        )
-                          act({ kind: "leave" });
-                      }}
-                    >
-                      Leave room
-                    </Button>
+                    </Panel>
                   )}
-                </Panel>
-              )}
+                </>
             </main>
           </div>
         </>

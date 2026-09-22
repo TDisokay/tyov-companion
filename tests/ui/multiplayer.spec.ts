@@ -97,6 +97,9 @@ test("multiplayer updates without changing tabs, rejects missing letters and ign
     page.getByRole("group", { name: "Chronicle panels" }).getByRole("button"),
   ).toHaveText(["Prompt", "Record", "Shared", "Journal", "Activity", "Room"]);
   await page.getByRole("button", { name: "Prompt", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Find next prompt" }),
+  ).toBeVisible();
   const initialReads = reads;
   holdRead = true;
   await page.getByRole("button", { name: "Reload record" }).click();
@@ -217,7 +220,7 @@ test("single-player start is disabled; room cards, settings and account fit phon
     localStorage.clear();
     localStorage.setItem("skip-test-session", "1");
   });
-  await page.reload();
+  await page.goto("/login");
   await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
   expect(
     await page.evaluate(

@@ -2,6 +2,10 @@ import { z } from "zod";
 import { body, handle, identity, limit } from "../../../../server/http";
 import { readRoom, roomCommand } from "../../../../server/rooms";
 export const runtime = "nodejs";
+const viewOf = (req: Request) =>
+  z
+    .enum(["full", "record", "prompt", "journal", "shared", "activity", "room"])
+    .parse(new URL(req.url).searchParams.get("view") ?? "full");
 type Context = { params: Promise<{ id: string }> };
 export async function GET(req: Request, c: Context) {
   return handle(async () => {

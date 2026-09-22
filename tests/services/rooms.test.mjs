@@ -29,7 +29,7 @@ const creation = {
     experience: "I remembered a different life.",
   })),
 };
-test("room service authorization, invitations, idempotency, stale revisions, private journals and leaving", async () => {
+test("room service authorization, invitations, idempotency, stale revisions, public journals, scoped reads, timeline and leaving", async () => {
   const db = new PGlite();
   process.env.ROOM_CODE_SECRET =
     "test-secret-for-integration-only-not-for-production";
@@ -55,6 +55,7 @@ test("room service authorization, invitations, idempotency, stale revisions, pri
       "0001_domain.sql",
       "0002_creation.sql",
       "0003_runtime.sql",
+      "0004_timeline_public_journal.sql",
     ])
       await db.exec(
         await readFile(
@@ -165,16 +166,44 @@ test("room service authorization, invitations, idempotency, stale revisions, pri
     );
     await command(owner, {
       kind: "writeJournal",
-      body: "A private live-mode account.",
+      body: "A public live-mode account.",
     });
     assert.equal(
       (await readRoom(room.id, guest.id, run)).state.journal.length,
-      1,
+      2,
     );
     assert.equal(
       (await readRoom(room.id, owner.id, run)).state.journal.length,
       2,
     );
+    await assert.rejects(
+      command(guest, {
+        kind: "setTimeline",
+        chronology: "1500",
+        region: "Paris",
+      }),
+      /owner/,
+    );
+    await command(owner, {
+      kind: "setTimeline",
+      chronology: "1500",
+      region: "Paris",
+    });
+    await command(owner, {
+      kind: "writeJournal",
+      body: "From the new century.",
+    });
+    const journalView = await readRoom(room.id, guest.id, run, "journal");
+    assert.equal(journalView.state.game.chronology, "1500");
+    assert.equal(journalView.state.journal.at(-1).chronology, "1500");
+    assert.equal(journalView.state.journal.at(-1).region, "Paris");
+    assert.equal(journalView.state.skills.length, 0);
+    const recordView = await readRoom(room.id, owner.id, run, "record");
+    assert.equal(recordView.state.journal.length, 0);
+    assert.ok(recordView.state.skills.length > 0);
+    const activityView = await readRoom(room.id, owner.id, run, "activity");
+    assert.equal(activityView.state.memories.length, 0);
+    assert.ok(activityView.state.logs.length <= 20);
     await command(guest, { kind: "leave" });
     await assert.rejects(readRoom(room.id, guest.id, run), /access/);
     assert.equal(

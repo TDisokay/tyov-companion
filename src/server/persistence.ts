@@ -8,11 +8,44 @@ import {
   type Collection,
 } from "./codec.ts";
 import type { Queryable, Row } from "./sql.ts";
+export type RoomView =
+  "full" | "record" | "prompt" | "journal" | "shared" | "activity" | "room";
+const viewCollections: Record<RoomView, readonly Collection[]> = {
+  full: Object.keys(collections) as Collection[],
+  record: [
+    "vampires",
+    "skills",
+    "marks",
+    "resources",
+    "slots",
+    "memories",
+    "experiences",
+  ],
+  prompt: [
+    "vampires",
+    "skills",
+    "marks",
+    "resources",
+    "slots",
+    "memories",
+    "experiences",
+    "characters",
+    "relationships",
+    "prompts",
+    "resolutions",
+  ],
+  journal: ["vampires", "journal", "resolutions"],
+  shared: ["vampires", "resources", "characters", "relationships", "memories"],
+  activity: ["vampires"],
+  room: ["vampires"],
+};
 export async function loadSnapshot(
   db: Queryable,
   id: string,
+  view: RoomView = "full",
 ): Promise<GameSnapshot> {
   const projections = (Object.entries(collections) as [Collection, string][])
+    .filter(([key]) => viewCollections[view].includes(key))
     .map(
       ([key, table]) =>
         `(select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb) from public.${table} t where t.room_id=r.id) as ${key}`,
@@ -26,7 +59,7 @@ export async function loadSnapshot(
         jsonb_agg(to_jsonb(l) || jsonb_build_object('revision',l.revision::text)
           order by l.revision,l.event_index),
         '[]'::jsonb)
-       from public.logs l where l.room_id=r.id) as logs,
+       from (select * from public.logs where room_id=r.id order by revision desc,event_index desc ${view === "full" ? "" : "limit 20"}) l) as logs,
       (select to_jsonb(t) || jsonb_build_object('turn_number',t.turn_number::text)
        from public.live_turns t where t.room_id=r.id) as live_turn
      from public.rooms r where r.id=$1`,
@@ -158,6 +191,14 @@ export async function persistDelta(
         after.game.id,
       ]);
   }
+  if (
+    before.game.chronology !== after.game.chronology ||
+    before.game.region !== after.game.region
+  )
+    await db.query(
+      "update public.rooms set chronology=$2,region=$3 where id=$1",
+      [after.game.id, after.game.chronology, after.game.region],
+    );
   if (before.game.status !== after.game.status)
     await db.query("update public.rooms set status=$2 where id=$1", [
       after.game.id,

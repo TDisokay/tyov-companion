@@ -151,8 +151,14 @@ export function CharacterRecord({
           </div>
           {shelf === "forgotten" && (
             <p className="note">
-              These records belong to your archive. Your vampire no longer
+              These Memories belong to your archive. Your vampire no longer
               remembers them.
+            </p>
+          )}
+          {shelf === "permanent" && (
+            <p className="note">
+              These Memories linger inside you. You shall never forget them till
+              the end of time.
             </p>
           )}
           {shelf === "diary" && (
@@ -195,7 +201,7 @@ export function CharacterRecord({
       )}
       {section === "traits" && (
         <>
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="traits-grid">
             <Panel title="What you have become" eyebrow="Skills">
               <ul className="trait-list">
                 {skills.map((skill) => (
@@ -220,6 +226,26 @@ export function CharacterRecord({
                 ))}
               </ul>
               {!skills.length && <Empty>No Skills recorded.</Empty>}
+            </Panel>
+            <Panel title="The signs you cannot erase" eyebrow="Marks">
+              <ul className="trait-list">
+                {marks.map((mark) => (
+                  <li
+                    key={mark.id}
+                    className={mark.state === "lost" ? "lost" : ""}
+                  >
+                    <span>
+                      {mark.description}
+                      <small>
+                        {mark.state === "lost"
+                          ? "Lost"
+                          : mark.concealment || "No concealment recorded."}
+                      </small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {!marks.length && <Empty>No Marks recorded.</Empty>}
             </Panel>
             {s.game.mode === "solo" && (
               <Panel title="What you still possess" eyebrow="Resources">
@@ -248,26 +274,6 @@ export function CharacterRecord({
               </Panel>
             )}
           </div>
-          <Panel title="The signs you cannot erase" eyebrow="Marks">
-            <ul className="trait-list">
-              {marks.map((mark) => (
-                <li
-                  key={mark.id}
-                  className={mark.state === "lost" ? "lost" : ""}
-                >
-                  <span>
-                    {mark.description}
-                    <small>
-                      {mark.state === "lost"
-                        ? "Lost"
-                        : mark.concealment || "No concealment recorded."}
-                    </small>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {!marks.length && <Empty>No Marks recorded.</Empty>}
-          </Panel>
           {s.game.mode === "solo" && (
             <Panel title="The lives tangled with yours" eyebrow="Characters">
               <div className="character-grid">

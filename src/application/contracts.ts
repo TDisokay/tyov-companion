@@ -42,6 +42,8 @@ export const effectKinds = [
   "rewriteMark",
   "gainCharacter",
   "updateCharacter",
+  "loseCharacter",
+  "killCharacter",
   "forgetMemory",
   "permanentMemory",
   "rewriteExperience",
@@ -82,6 +84,13 @@ export const Draft = z
   })
   .strict();
 export const Command = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("setTimeline"),
+      chronology: z.string().trim().min(1).max(200),
+      region: z.string().trim().max(200),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal("writeJournal"),

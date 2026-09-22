@@ -162,7 +162,7 @@ export function RoomLobby({
                 </p>
                 <Button
                   type="submit"
-                  variant="secondary"
+                  variant="primary"
                   disabled={busy || !connected}
                 >
                   Join room
