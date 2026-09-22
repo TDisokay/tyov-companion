@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { configured, supabase } from "./supabase";
 import { Button, ErrorNotice, Panel } from "../components/ui/primitives";
@@ -15,7 +14,13 @@ export function Login() {
     if (configured())
       void supabase()
         .auth.getSession()
-        .then(({ data }) => setSignedIn(Boolean(data.session)));
+        .then(({ data }) => {
+          if (data.session) window.location.replace("/");
+          else setSignedIn(false);
+        })
+        .catch(() =>
+          setError("Unable to check your session. Please sign in again."),
+        );
   }, []);
   return (
     <div className="home account-page">
@@ -59,6 +64,7 @@ export function Login() {
                   if (result.data.session) {
                     setSignedIn(true);
                     setPassword("");
+                    window.location.assign("/");
                   } else
                     setMessage(
                       "Check your email to confirm your account, then return to sign in.",
@@ -70,7 +76,7 @@ export function Login() {
                 }
               }}
             >
-              <fieldset disabled={busy} className="space-y-4">
+              <fieldset disabled={busy} className="space-y-2">
                 <legend className="sr-only">Account credentials</legend>
                 <label className="block">
                   Email
@@ -101,9 +107,7 @@ export function Login() {
                       : "Sign in"}
                 </Button>
                 <Button variant="quiet" onClick={() => setSignup(!signup)}>
-                  {signup
-                    ? "Use an existing account"
-                    : "Create an account instead"}
+                  {signup ? "Use an existing account" : "Create an account"}
                 </Button>
               </fieldset>
             </form>

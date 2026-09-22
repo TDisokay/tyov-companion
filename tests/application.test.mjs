@@ -190,6 +190,7 @@ test("real PostgreSQL persistence roundtrip, diary emptying, permanent immutabil
       "0001_domain.sql",
       "0002_creation.sql",
       "0003_runtime.sql",
+      "0004_timeline_public_journal.sql",
     ])
       await db.exec(
         await readFile(
@@ -340,4 +341,41 @@ test("multiplayer requires two players and a nonblank shared letter in both mode
     assert.equal(s.journal.at(-1).visibility, "room");
     assert.equal(s.journal.at(-1).format, "letter");
   }
+});
+
+test("timeline stamps survive archive import and character loss preserves identity", () => {
+  let s = addVampire(
+    emptyGame(randomUUID(), "Time", "solo"),
+    creation,
+    null,
+    runtime,
+  );
+  s = executeGame(
+    s,
+    { kind: "setTimeline", chronology: "Winter 1450", region: "Venice" },
+    actor(s),
+    runtime,
+  ).state;
+  s = executeGame(
+    s,
+    { kind: "writeJournal", body: "A winter account." },
+    actor(s),
+    runtime,
+  ).state;
+  const restored = parseArchive(archive(s)).snapshot;
+  assert.equal(restored.journal[0].chronology, "Winter 1450");
+  assert.equal(restored.journal[0].region, "Venice");
+  s = executeGame(s, { kind: "reserve" }, actor(s), runtime).state;
+  const person = s.characters.find((c) => !c.representsVampireId);
+  const name = person.name;
+  s = executeGame(
+    s,
+    resolve(s, {
+      effects: [Effect.parse({ kind: "loseCharacter", targetId: person.id })],
+    }),
+    actor(s),
+    runtime,
+  ).state;
+  assert.equal(s.characters.find((c) => c.id === person.id).status, "lost");
+  assert.equal(s.characters.find((c) => c.id === person.id).name, name);
 });

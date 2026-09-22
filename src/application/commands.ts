@@ -315,6 +315,14 @@ export function executeGame(
         });
         break;
       }
+      case "loseCharacter":
+      case "killCharacter": {
+        const x = s.characters.find((x) => x.id === e.targetId);
+        if (!x || x.representsVampireId)
+          throw new Error("Choose a supporting Character.");
+        x.status = e.kind === "loseCharacter" ? "lost" : "dead";
+        break;
+      }
       case "updateCharacter": {
         const x = s.characters.find((x) => x.id === e.targetId);
         if (!x) throw new Error("Choose a shared Character.");
@@ -415,6 +423,17 @@ export function executeGame(
     snapshot();
   }
   switch (command.kind) {
+    case "setTimeline": {
+      if (!actor.owner)
+        throw new Error("Only the owner can update the timeline.");
+      if (s.game.status === "ended")
+        throw new Error("This chronicle has ended.");
+      s.game.chronology = command.chronology;
+      s.game.region = command.region;
+      summary = `Moved the story to ${command.chronology}${command.region ? " · " + command.region : ""}.`;
+      snapshot();
+      break;
+    }
     case "writeJournal": {
       const v = vampire();
       s.journal.push({
@@ -423,12 +442,14 @@ export function executeGame(
         vampireId: v.id,
         resolutionId: null,
         format: s.game.mode === "epistolary" ? "letter" : "journal",
-        visibility: s.game.mode === "epistolary" ? "room" : "owner",
+        visibility: s.game.mode !== "solo" ? "room" : "owner",
         body: command.body,
         createdAt: r.now(),
+        chronology: s.game.chronology || v.chronology,
+        region: s.game.region,
       });
       summary =
-        s.game.mode === "epistolary"
+        s.game.mode !== "solo"
           ? "Added a letter."
           : "Added a private journal entry.";
       snapshot();
@@ -535,6 +556,8 @@ export function executeGame(
             .filter(Boolean)
             .join("\n\n"),
           createdAt: r.now(),
+          chronology: s.game.chronology || v.chronology,
+          region: s.game.region,
         });
       const definition = s.prompts.find(
         (x) => x.number === pending.prompt.number,

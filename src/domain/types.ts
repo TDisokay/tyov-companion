@@ -169,6 +169,8 @@ export interface PromptResolution extends Scoped {
   resolvedAt: ISODate | null;
 }
 export interface JournalEntry extends Scoped {
+  chronology?: string;
+  region?: string;
   vampireId: UUID;
   resolutionId: UUID | null;
   format: "journal" | "letter";

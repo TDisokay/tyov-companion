@@ -11,7 +11,7 @@ import { Envelope, NewRoom, JoinRoom } from "../application/contracts.ts";
 import { executeGame, type Actor } from "../application/commands.ts";
 import { emptyGame } from "../application/create.ts";
 import { transaction, type Queryable } from "./sql.ts";
-import { loadSnapshot, persistDelta } from "./persistence.ts";
+import { loadSnapshot, persistDelta, type RoomView } from "./persistence.ts";
 import { HttpError } from "./http.ts";
 const runtime = {
   id: randomUUID,
@@ -171,13 +171,14 @@ export async function listRoomsQuery(db: Queryable, user: string) {
     [user],
   );
 }
-async function roomView(db: Queryable, id: string, user: string) {
-  const state = await loadSnapshot(db, id);
-  state.journal = state.journal.filter(
-    (j) =>
-      j.visibility === "room" ||
-      state.vampires.some((v) => v.id === j.vampireId && v.playerId === user),
-  );
+async function roomView(
+  db: Queryable,
+  id: string,
+  user: string,
+  view: RoomView = "full",
+) {
+  const state = await loadSnapshot(db, id, view);
+  state.journal = state.journal.map((j) => ({ ...j, visibility: "room" }));
   const rows = await db.query(
     "select r.owner_id,m.user_id,m.seat from public.rooms r join public.room_members m on m.room_id=r.id where r.id=$1 and m.active order by m.seat",
     [id],
@@ -191,11 +192,16 @@ async function roomView(db: Queryable, id: string, user: string) {
     })),
   };
 }
-export async function readRoom(id: string, user: string, run = transaction) {
+export async function readRoom(
+  id: string,
+  user: string,
+  run = transaction,
+  view: RoomView = "full",
+) {
   return run(async (db) => {
     await db.query("select id from public.rooms where id=$1 for share", [id]);
     await membership(db, id, user);
-    return roomView(db, id, user);
+    return roomView(db, id, user, view);
   });
 }
 export async function roomCommand(
@@ -203,6 +209,7 @@ export async function roomCommand(
   user: User,
   raw: unknown,
   run = transaction,
+  view: RoomView = "full",
 ) {
   const data = Envelope.parse(raw);
   return run(async (db) => {
@@ -225,7 +232,7 @@ export async function roomCommand(
       const result = receipts[0].result as object;
       return {
         ...result,
-        ...(await roomView(db, id, user.id)),
+        ...(await roomView(db, id, user.id, view)),
         ...(data.command.kind === "rotateInvite"
           ? { joinCode: invitation(id, data.commandId) }
           : {}),
@@ -236,7 +243,7 @@ export async function roomCommand(
         409,
         "The room changed. Reload it, review your draft, and submit again.",
       );
-    const state = await loadSnapshot(db, id),
+    const state = await loadSnapshot(db, id, "prompt"),
       members = await db.query(
         "select user_id from public.room_members where room_id=$1 and active order by seat",
         [id],
@@ -323,7 +330,9 @@ export async function roomCommand(
     );
     return {
       ...result,
-      ...(data.command.kind === "leave" ? {} : await roomView(db, id, user.id)),
+      ...(data.command.kind === "leave"
+        ? {}
+        : await roomView(db, id, user.id, view)),
       ...(joinCode ? { joinCode } : {}),
     };
   });

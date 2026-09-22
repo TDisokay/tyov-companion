@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@theme {
+:root {
   --color-parchment: #eee9df;
   --color-ink: #292b27;
   --color-oxblood: #803d36;
@@ -338,10 +338,8 @@
     padding: 20px;
     background: #fbf8f0;
     border: 1px solid #d9d0c1;
+    border-top: 3px solid #aa8870;
     box-shadow: 0 2px 3px #30291705;
-  }
-  .memory-card:nth-child(3n + 1) {
-    border-top: 2px solid #aa8870;
   }
   .memory-card.archived {
     background: #e9e2d5;
@@ -597,8 +595,8 @@
     content: "";
     position: absolute;
     left: 3px;
-    top: 9px;
-    bottom: 0;
+    top: 13px;
+    bottom: -14px;
     border-left: 1px solid #d1c5b3;
   }
   .activity-feed li:last-child:before {
@@ -610,8 +608,10 @@
     border-radius: 50%;
     background: #8b6956;
     flex-shrink: 0;
-    margin-top: 7px;
-  }
+    margin-top: 10px;
+    position: relative;
+    z-index: 1;
+  } 
   .activity-feed strong {
     font-size: 12px;
     font-weight: normal;

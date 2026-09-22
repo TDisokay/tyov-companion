@@ -151,6 +151,8 @@ const snapshot = z.object({
     z.object({
       ...owned,
       resolutionId: id.nullable(),
+      chronology: text.optional(),
+      region: text.optional(),
       format: z.enum(["journal", "letter"]),
       body: text,
       visibility: z.enum(["owner", "room"]),
@@ -224,7 +226,10 @@ export function journalMarkdown(s: GameSnapshot) {
   return (
     `# ${s.game.title}\n\n` +
     s.journal
-      .map((j) => `## ${j.createdAt} — ${j.format}\n\n${j.body}\n`)
+      .map(
+        (j) =>
+          `## ${s.vampires.find((v) => v.id === j.vampireId)?.name ?? "Unknown author"} — ${j.chronology || "Story date not recorded"}\n\n${j.region || "Place not recorded"} · ${j.chronology || "Story time not recorded"}\n\n${j.body}\n`,
+      )
       .join("\n") +
     "\n# Memories and Experiences\n\n" +
     s.memories

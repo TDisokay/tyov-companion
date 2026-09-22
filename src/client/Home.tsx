@@ -16,7 +16,7 @@ export function Home() {
   return (
     <div className="home">
       <p className="eyebrow">
-        Thousand Year Old Vampire · an unofficial companion
+        A life of your own
       </p>
       <h1>Solo</h1>
       <p className="lede">
@@ -37,10 +37,10 @@ export function Home() {
               });
           }}
         >
-          Begin a solo chronicle
+          Start a chronicle
         </Button>
         <label className="button button-secondary">
-          Import a solo save
+          Import a save
           <input
             className="sr-only"
             type="file"

@@ -34,7 +34,8 @@ export function TopNav() {
     <header className="site-header">
       <nav className="site-nav" aria-label="Main navigation">
         <Link className="site-brand" href="/">
-          The Vampire Archive
+          <img src="/icon.svg" width={32} height={32} alt="" />
+          TYOV Companion
         </Link>
         <div className="site-links">
           <Link aria-current={path === "/" ? "page" : undefined} href="/">
@@ -62,7 +63,7 @@ export function TopNav() {
           )}
           {signedIn && (
             <Button
-              variant="secondary"
+              variant="primary"
               disabled={busy}
               onClick={() => void signOut()}
             >
