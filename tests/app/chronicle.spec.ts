@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 async function create(page: import("@playwright/test").Page) {
   await page.goto("/solo");
-  await page.getByRole("button", { name: "Begin a solo chronicle" }).click();
+  await page.getByRole("button", { name: "Start a chronicle" }).click();
   await page.getByRole("button", { name: "Load an example character" }).click();
   await expect(
     page.getByRole("button", { name: "6. Memories" }),
@@ -34,7 +34,77 @@ test("solo creation, trait effect, draft reload, resolution, export and import",
     .selectOption({ index: 1 });
   await page.getByRole("button", { name: "1. Trait changes" }).click();
   await page.getByRole("button", { name: "Add a trait change" }).click();
+  const change = page.getByRole("combobox", { name: "Change 1", exact: true });
+  await change.selectOption("gainCharacter");
+  const characterFields = page.locator(".effect-character-fields");
+  const widths = await characterFields
+    .locator("input, select")
+    .evaluateAll((controls) =>
+      controls.map((control) => control.getBoundingClientRect().width),
+    );
+  expect(widths).toHaveLength(3);
+  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
+  const changeBox = await change.boundingBox();
+  const descriptionBox = await page
+    .getByLabel("Description / changed text")
+    .boundingBox();
+  expect(Math.abs(changeBox!.height - descriptionBox!.height)).toBeLessThan(1);
+  await expect(
+    page.getByRole("button", { name: "Remove change 1", exact: true }),
+  ).toHaveClass(/button-primary/);
+  await change.selectOption("gainResource");
+  const stationary = page.getByLabel("Stationary", { exact: true });
+  const toggleLayout = await stationary.locator("..").evaluate((label) => {
+    const style = getComputedStyle(label);
+    const input = label.querySelector("input")!;
+    return {
+      display: style.display,
+      gap: Number.parseFloat(style.gap),
+      minHeight: label.getBoundingClientRect().height,
+      inputMargin: getComputedStyle(input).margin,
+    };
+  });
+  expect(["flex", "inline-flex"]).toContain(toggleLayout.display);
+  expect(toggleLayout.gap).toBeGreaterThanOrEqual(10);
+  expect(toggleLayout.minHeight).toBeGreaterThanOrEqual(44);
+  expect(toggleLayout.inputMargin).toBe("0px");
+  const addChangeBox = await page
+    .getByRole("button", { name: "Add a trait change" })
+    .boundingBox();
+  const omission = page.getByLabel(/This prompt explicitly omits/);
+  const omissionLabelBox = await page
+    .locator(".effect-footer-controls > label.checkbox-label")
+    .boundingBox();
+  expect(
+    omissionLabelBox!.y - (addChangeBox!.y + addChangeBox!.height),
+  ).toBeGreaterThanOrEqual(12);
+  await omission.check();
+  const expandedOmissionLabelBox = await page
+    .locator(".effect-footer-controls > label.checkbox-label")
+    .boundingBox();
+  const explanationBox = await page
+    .locator(".effect-exception-note textarea")
+    .boundingBox();
+  expect(explanationBox!.y).toBeGreaterThan(
+    expandedOmissionLabelBox!.y + expandedOmissionLabelBox!.height,
+  );
+  await page.screenshot({
+    path: "artifacts/trait-controls-desktop.png",
+    fullPage: true,
+  });
+  await omission.uncheck();
+  await change.selectOption("gainSkill");
   await page.getByLabel("Description / changed text").fill("Reading the stars");
+  await page
+    .getByRole("button", { name: "1. Gain a Skill", exact: true })
+    .click();
+  await expect(page.getByLabel("Description / changed text")).toBeHidden();
+  await page
+    .getByRole("button", { name: "1. Gain a Skill", exact: true })
+    .click();
+  await expect(page.getByLabel("Description / changed text")).toHaveValue(
+    "Reading the stars",
+  );
   await expect
     .poll(() =>
       page.evaluate(async () => {
@@ -90,7 +160,7 @@ test("solo creation, trait effect, draft reload, resolution, export and import",
   await page.getByRole("button", { name: "Export save" }).click();
   const file = await (await download).path();
   await page.goto("/solo");
-  await page.getByLabel("Import a solo save").setInputFiles(file!);
+  await page.getByLabel("Import a save").setInputFiles(file!);
   await expect(
     page.getByRole("heading", { name: "Mara Voss", exact: true }),
   ).toBeVisible();
@@ -110,7 +180,9 @@ test("new slot effect is offered for placement and phone layout fits", async ({
   await page.getByRole("button", { name: "Find next prompt" }).click();
   await page.getByRole("button", { name: "1. Trait changes" }).click();
   await page.getByRole("button", { name: "Add a trait change" }).click();
-  await page.getByLabel("Change 1").selectOption("addSlot");
+  await page
+    .getByRole("combobox", { name: "Change 1", exact: true })
+    .selectOption("addSlot");
   await page.getByRole("button", { name: "2. Write" }).click();
   await page.getByLabel("Experience").fill("The road led beyond all my maps.");
   await page.getByRole("button", { name: "3. Remember" }).click();
@@ -168,9 +240,10 @@ test("home navigation, browser icon and narrow account layout", async ({
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/");
-    await expect(
-      page.getByRole("link", { name: "Open solo chronicles" }),
-    ).toHaveAttribute("href", "/solo");
+    await expect(page.getByRole("link", { name: "Open Solo" })).toHaveAttribute(
+      "href",
+      "/solo",
+    );
     await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
       "href",
       /icon.svg/,

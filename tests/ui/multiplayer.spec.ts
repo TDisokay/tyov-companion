@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { emptyGame, addVampire } from "../../src/application/create";
 import { executeGame } from "../../src/application/commands";
@@ -10,6 +10,19 @@ const runtime = {
   now: () => new Date().toISOString(),
   integer: () => 1,
 };
+
+async function expectActionsAtBottomRight(card: Locator) {
+  const cardBox = await card.boundingBox();
+  const actionsBox = await card.locator(".card-actions").boundingBox();
+  expect(cardBox).not.toBeNull();
+  expect(actionsBox).not.toBeNull();
+  expect(
+    cardBox!.x + cardBox!.width - (actionsBox!.x + actionsBox!.width),
+  ).toBeLessThanOrEqual(24);
+  expect(
+    cardBox!.y + cardBox!.height - (actionsBox!.y + actionsBox!.height),
+  ).toBeLessThanOrEqual(24);
+}
 
 async function session(page: import("@playwright/test").Page) {
   await page.addInitScript(
@@ -228,4 +241,305 @@ test("single-player start is disabled; room cards, settings and account fit phon
     ),
   ).toBe(true);
   await page.screenshot({ path: "artifacts/login-phone.png", fullPage: true });
+});
+
+test("record dialogs, journal search and detail, timeline, and expired sessions", async ({
+  page,
+}) => {
+  await session(page);
+  let state = addVampire(
+    emptyGame(randomUUID(), "Editable chronicle", "epistolary"),
+    example(),
+    owner,
+    runtime,
+  );
+  state = addVampire(state, { ...example(), name: "Ada" }, guest, runtime);
+  const actor = {
+    userId: owner,
+    vampireId: state.vampires[0]!.id,
+    owner: true,
+    memberCount: 2,
+    turnOrder: state.vampires.map((v) => v.id),
+  };
+  state = executeGame(state, { kind: "start" }, actor, runtime).state;
+  let expired = false;
+  await page.route("**/api/rooms/*", async (route) => {
+    if (expired)
+      return route.fulfill({
+        status: 401,
+        json: { error: "Session expired." },
+      });
+    if (route.request().method() === "POST") {
+      state = executeGame(
+        state,
+        route.request().postDataJSON().command,
+        actor,
+        runtime,
+      ).state;
+      state.game.revision = String(Number(state.game.revision) + 1);
+    }
+    await route.fulfill({
+      json: {
+        state,
+        ownerId: owner,
+        members: [
+          { userId: owner, seat: 0 },
+          { userId: guest, seat: 1 },
+        ],
+      },
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/rooms/${state.game.id}`);
+  await page.getByRole("button", { name: "Update story time" }).click();
+  await page.getByLabel("Current date or era").fill("1500");
+  await page.getByLabel("Current place").fill("Rome");
+  await page.getByRole("button", { name: "Save story time" }).click();
+  await expect(page.getByLabel("Story timeline")).toContainText("1500");
+  await expect(page.getByText("Chronicle began: Venice, 1428")).toBeVisible();
+  await expectActionsAtBottomRight(page.locator(".memory-card").first());
+  await expect(
+    page
+      .locator(".memory-card")
+      .first()
+      .getByRole("button", { name: "Delete Memory", exact: true }),
+  ).toHaveClass(/button-primary/);
+  await page
+    .getByRole("button", { name: "Edit Memory", exact: true })
+    .first()
+    .click();
+  await page.getByLabel("Theme", { exact: true }).fill("My revised history");
+  await page
+    .getByLabel("Experience 1", { exact: true })
+    .fill("I remembered the coast.");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "My revised history" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Shared", exact: true }).click();
+  await expectActionsAtBottomRight(page.locator(".shared-card").first());
+  await page.getByRole("button", { name: /^Resources/ }).click();
+  await expectActionsAtBottomRight(page.locator(".shared-card").first());
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Skills & Marks", exact: true })
+    .click();
+  for (const label of ["Skill", "Mark"]) {
+    await page
+      .getByRole("button", { name: `Add ${label}`, exact: true })
+      .click();
+    await page
+      .getByLabel("Description", { exact: true })
+      .fill(`A new ${label}`);
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    const row = page
+      .getByRole("listitem")
+      .filter({ hasText: `A new ${label}` });
+    await expect(row).toBeVisible();
+    await row
+      .getByRole("button", { name: `Edit ${label}`, exact: true })
+      .click();
+    await page
+      .getByLabel("Description", { exact: true })
+      .fill(`A revised ${label}`);
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    const revisedRow = page
+      .getByRole("listitem")
+      .filter({ hasText: `A revised ${label}` });
+    await revisedRow
+      .getByRole("button", { name: `Delete ${label}`, exact: true })
+      .click();
+    await expect(
+      page.getByRole("dialog", {
+        name: `Confirm deletion of ${label}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(revisedRow).toBeVisible();
+    await revisedRow
+      .getByRole("button", { name: `Delete ${label}`, exact: true })
+      .click();
+    await page.getByRole("button", { name: "Delete permanently" }).click();
+    await expect(
+      page.getByText(`A revised ${label}`, { exact: true }),
+    ).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Journal", exact: true }).click();
+  await expect(page.getByLabel("Add a letter or an account")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add account", exact: true }).click();
+  await page
+    .getByLabel("Add a letter or an account")
+    .fill("Dear Ada, the city remembers us.");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "artifacts/account-dialog-phone.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Save account", exact: true }).click();
+  await page.getByLabel("Search accounts").fill("no match");
+  await expect(
+    page.getByText("No matching accounts. Try another search or filter."),
+  ).toBeVisible();
+  await page.getByLabel("Search accounts").fill("remembers");
+  await page.getByRole("button", { name: "Read account by Mara Voss" }).click();
+  await expect(
+    page.getByRole("button", { name: "Back to journal" }),
+  ).toBeVisible();
+  const detailActionCenters = await page
+    .locator(".journal-detail-actions button")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const box = button.getBoundingClientRect();
+        return box.y + box.height / 2;
+      }),
+    );
+  expect(detailActionCenters).toHaveLength(3);
+  expect(
+    Math.max(...detailActionCenters) - Math.min(...detailActionCenters),
+  ).toBeLessThan(1);
+  const detailActionsBox = await page
+    .locator(".journal-detail-actions")
+    .boundingBox();
+  const detailTitleBox = await page
+    .locator(".journal-detail .panel-heading > div:first-child")
+    .boundingBox();
+  expect(detailTitleBox!.y).toBeGreaterThan(
+    detailActionsBox!.y + detailActionsBox!.height,
+  );
+  const detailMetaBox = await page
+    .locator(".journal-detail-meta")
+    .boundingBox();
+  const readingBox = await page.locator(".journal-reading").boundingBox();
+  expect(
+    readingBox!.y - (detailMetaBox!.y + detailMetaBox!.height),
+  ).toBeGreaterThanOrEqual(20);
+  const readingBackground = await page
+    .locator(".journal-reading")
+    .evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(readingBackground).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(page.locator(".journal-body")).toHaveText(
+    "Dear Ada, the city remembers us.",
+  );
+  await page.getByRole("button", { name: "Edit account", exact: true }).click();
+  await page
+    .getByLabel("Add a letter or an account")
+    .fill("Dear Ada, a corrected account.");
+  await page.getByRole("button", { name: "Save account", exact: true }).click();
+  await expect(page.locator(".journal-body")).toHaveText(
+    "Dear Ada, a corrected account.",
+  );
+  await page.screenshot({
+    path: "artifacts/account-detail-phone.png",
+    fullPage: true,
+  });
+  expired = true;
+  await page.getByRole("button", { name: "Reload record" }).click();
+  await expect(
+    page.getByText(/Your session expired. Your record and drafts/),
+  ).toBeVisible();
+  await expect(page.locator(".journal-body")).toHaveText(
+    "Dear Ada, a corrected account.",
+  );
+  await expect(
+    page.getByRole("button", { name: "Sign out", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Edit account", exact: true }),
+  ).toHaveCount(0);
+  const reauth = await page.context().newPage();
+  await reauth.goto("/login?reauth=1");
+  await expect(reauth.getByLabel("Email", { exact: true })).toBeVisible();
+  await reauth.close();
+  await page.route("**/auth/v1/logout*", (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.evaluate(() => localStorage.setItem("skip-test-session", "1"));
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(
+    page.getByRole("button", { name: "Sign out", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("waiting rooms gate time and notes, shared mortals are selectable, guests cannot delete", async ({
+  page,
+}) => {
+  await session(page);
+  let state = addVampire(
+    emptyGame(randomUUID(), "Waiting room", "epistolary"),
+    example(),
+    guest,
+    runtime,
+  );
+  const view = () => ({
+    state,
+    ownerId: guest,
+    members: [
+      { userId: owner, seat: 0 },
+      { userId: guest, seat: 1 },
+    ],
+  });
+  await page.route("**/api/rooms/*", (route) =>
+    route.fulfill({ json: view() }),
+  );
+  await page.goto(`/rooms/${state.game.id}`);
+  await expect(
+    page.getByRole("button", { name: "Update story time" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "4. Mortals", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Add another mortal", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByLabel("Mortal 1: use a shared character")
+    .selectOption(state.characters[0]!.id);
+  await expect(page.getByLabel("Mortal 1: name", { exact: true })).toHaveValue(
+    state.characters[0]!.name,
+  );
+  await expect(
+    page.getByLabel("Mortal 1: name", { exact: true }),
+  ).toHaveAttribute("readonly", "");
+  state = addVampire(state, example(), owner, runtime);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Edit Memory", exact: true }).first(),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Delete Memory", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Journal", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Add account", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Search accounts")).toBeVisible();
+});
+
+test("signed-out multiplayer page has a sign-in hint without an error banner", async ({
+  page,
+}) => {
+  await page.goto("/rooms");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  const create = page.getByRole("group", { name: "Create room", exact: true });
+  await expect(
+    create.getByLabel("Enable optional Resource theft"),
+  ).toBeVisible();
+  await expect(create.getByLabel(/Use accelerated/)).toBeVisible();
 });

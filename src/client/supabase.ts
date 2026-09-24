@@ -1,6 +1,14 @@
 "use client";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 let client: SupabaseClient | undefined;
+export const accountKey = "tyov-account-present";
+export function sessionExpired() {
+  window.dispatchEvent(new Event("tyov-session-expired"));
+  return new SessionExpiredError(
+    "Your session expired. Sign in again to continue; your open record and drafts are preserved.",
+  );
+}
+export class SessionExpiredError extends Error {}
 export function configured() {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
@@ -18,7 +26,7 @@ export async function api(path: string, body?: unknown) {
   const {
     data: { session },
   } = await supabase().auth.getSession();
-  if (!session) throw new Error("Sign in to continue.");
+  if (!session) throw sessionExpired();
   const response = await fetch(path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -29,6 +37,7 @@ export async function api(path: string, body?: unknown) {
     cache: "no-store",
   });
   const result = await response.json();
+  if (response.status === 401) throw sessionExpired();
   if (!response.ok) {
     const reference =
       typeof result.reference === "string"

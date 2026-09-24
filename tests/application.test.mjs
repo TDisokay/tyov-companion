@@ -191,6 +191,7 @@ test("real PostgreSQL persistence roundtrip, diary emptying, permanent immutabil
       "0002_creation.sql",
       "0003_runtime.sql",
       "0004_timeline_public_journal.sql",
+      "0005_record_editing.sql",
     ])
       await db.exec(
         await readFile(
@@ -378,4 +379,223 @@ test("timeline stamps survive archive import and character loss preserves identi
   ).state;
   assert.equal(s.characters.find((c) => c.id === person.id).status, "lost");
   assert.equal(s.characters.find((c) => c.id === person.id).name, name);
+});
+
+test("record editing permits member updates and enforces owner deletion for every collection", () => {
+  let s = ready();
+  const a = actor(s),
+    member = { ...a, owner: false };
+  for (const collection of [
+    "skills",
+    "marks",
+    "resources",
+    "characters",
+    "journal",
+    "memories",
+  ]) {
+    if (collection === "memories")
+      s = executeGame(
+        s,
+        { kind: "deleteRecord", collection, id: s.memories[0].id },
+        a,
+        runtime,
+      ).state;
+    const data = {
+      text: "A new record",
+      name: "New name",
+      slotId: s.slots.find((x) => !s.memories.some((m) => m.slotId === x.id))
+        ?.id,
+    };
+    s = executeGame(
+      s,
+      { kind: "saveRecord", collection, vampireId: a.vampireId, data },
+      member,
+      runtime,
+    ).state;
+    const added = s[collection].at(-1);
+    assert.throws(
+      () =>
+        executeGame(
+          s,
+          { kind: "deleteRecord", collection, id: added.id },
+          member,
+          runtime,
+        ),
+      /Only the owner/,
+    );
+    s = executeGame(
+      s,
+      {
+        kind: "saveRecord",
+        collection,
+        id: added.id,
+        vampireId: a.vampireId,
+        data: { text: "Edited text", name: "Edited name" },
+      },
+      member,
+      runtime,
+    ).state;
+    assert.equal(
+      s[collection].find((x) => x.id === added.id)[
+        collection === "journal"
+          ? "body"
+          : collection === "memories"
+            ? "theme"
+            : "description"
+      ],
+      collection === "memories" ? "Edited name" : "Edited text",
+    );
+    s = executeGame(
+      s,
+      { kind: "deleteRecord", collection, id: added.id },
+      a,
+      runtime,
+    ).state;
+    assert.ok(!s[collection].some((x) => x.id === added.id));
+    assert.ok(!s.relationships.some((x) => x.characterId === added.id));
+    assert.ok(!s.experiences.some((x) => x.memoryId === added.id));
+  }
+});
+
+test("creation shares mortals by ID and keeps personal origins out of the room timeline", () => {
+  const user = randomUUID(),
+    guest = randomUUID();
+  let s = addVampire(
+    emptyGame(randomUUID(), "Shared history", "epistolary"),
+    creation,
+    user,
+    runtime,
+  );
+  const mortal = s.characters[0];
+  const shared = {
+    ...creation,
+    chronology: "A different origin",
+    mortals: [
+      { name: mortal.name, characterId: mortal.id, description: "My teacher" },
+      ...creation.mortals.slice(1),
+    ],
+  };
+  s = addVampire(s, shared, guest, runtime);
+  assert.equal(s.characters.filter((c) => c.id === mortal.id).length, 1);
+  assert.equal(
+    s.relationships.filter((r) => r.characterId === mortal.id).length,
+    2,
+  );
+  assert.equal(s.game.chronology, "");
+  const a = actor(s, user);
+  for (const command of [
+    { kind: "setTimeline", chronology: "1500", region: "Rome" },
+    { kind: "writeJournal", body: "Too early" },
+    {
+      kind: "saveRecord",
+      collection: "skills",
+      vampireId: a.vampireId,
+      data: { text: "Too early" },
+    },
+    {
+      kind: "deleteRecord",
+      collection: "skills",
+      id: s.skills[0].id,
+    },
+    {
+      kind: "saveRecord",
+      collection: "journal",
+      vampireId: a.vampireId,
+      data: { text: "Too early" },
+    },
+  ])
+    assert.throws(
+      () => executeGame(s, command, a, runtime),
+      /Start the chronicle/,
+    );
+  s = executeGame(s, { kind: "start" }, a, runtime).state;
+  s = executeGame(
+    s,
+    { kind: "setTimeline", chronology: "1500", region: "Rome" },
+    a,
+    runtime,
+  ).state;
+  s = executeGame(
+    s,
+    { kind: "writeJournal", body: "The present" },
+    actor(s, guest),
+    runtime,
+  ).state;
+  assert.equal(s.journal[0].chronology, "1500");
+  s = executeGame(
+    s,
+    { kind: "setTimeline", chronology: "1600", region: "Paris" },
+    a,
+    runtime,
+  ).state;
+  s = executeGame(
+    s,
+    {
+      kind: "saveRecord",
+      collection: "journal",
+      id: s.journal[0].id,
+      vampireId: a.vampireId,
+      data: { text: "Corrected prose" },
+    },
+    a,
+    runtime,
+  ).state;
+  assert.equal(s.journal[0].chronology, "1500");
+  assert.equal(s.journal[0].region, "Rome");
+  assert.equal(s.vampires[1].chronology, "A different origin");
+});
+
+test("final journal notes remain available after an ending", () => {
+  let s = ready();
+  s = executeGame(s, { kind: "close" }, actor(s), runtime).state;
+  s = executeGame(
+    s,
+    { kind: "writeJournal", body: "Here ends my story." },
+    actor(s),
+    runtime,
+  ).state;
+  s = executeGame(
+    s,
+    {
+      kind: "saveRecord",
+      collection: "journal",
+      vampireId: s.vampires[0].id,
+      data: { text: "One final letter." },
+    },
+    actor(s),
+    runtime,
+  ).state;
+  assert.equal(s.journal.length, 2);
+});
+
+test("deleting the final Diary Memory preserves the empty physical Resource", () => {
+  let s = ready();
+  const resource = s.resources[0],
+    memory = s.memories[0];
+  Object.assign(resource, { kind: "diary", memoryCapacity: 4 });
+  Object.assign(memory, {
+    location: "diary",
+    slotId: null,
+    containerId: resource.id,
+    everDiary: true,
+  });
+  assert.throws(
+    () =>
+      executeGame(
+        s,
+        { kind: "deleteRecord", collection: "resources", id: resource.id },
+        actor(s),
+        runtime,
+      ),
+    /Memories in this container/,
+  );
+  s = executeGame(
+    s,
+    { kind: "deleteRecord", collection: "memories", id: memory.id },
+    actor(s),
+    runtime,
+  ).state;
+  assert.equal(s.resources[0].kind, "ordinary");
+  assert.equal(s.resources[0].memoryCapacity, null);
+  assert.ok(!s.experiences.some((e) => e.memoryId === memory.id));
 });

@@ -43,7 +43,7 @@ Browser tests expect no Supabase environment configuration and port 3000 to be f
 | `src/application`, `src/domain` | Commands, data types and pure game rules |
 | `src/server` | Auth, transactions, database mapping and room services |
 | `src/storage` | Local saves, drafts and export/import |
-| `supabase/migrations` | Three ordered schema migrations; apply once |
+| `supabase/migrations` | Five ordered schema migrations; apply once |
 | `scripts` | Read-only database check and optional standalone preparation |
 | `tests` | Game, database, service and Next.js browser tests |
 

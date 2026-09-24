@@ -15,7 +15,11 @@ export function Login() {
       void supabase()
         .auth.getSession()
         .then(({ data }) => {
-          if (data.session) window.location.replace("/");
+          if (
+            data.session &&
+            !new URLSearchParams(window.location.search).has("reauth")
+          )
+            window.location.replace("/");
           else setSignedIn(false);
         })
         .catch(() =>

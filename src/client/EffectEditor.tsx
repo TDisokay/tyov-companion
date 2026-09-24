@@ -1,4 +1,6 @@
 "use client";
+import { useState } from "react";
+import { IconButton } from "../components/ui/Dialog";
 import type { GameSnapshot } from "../domain/types";
 import {
   Effect,
@@ -59,6 +61,7 @@ export function EffectEditor({
   note: string;
   setNote: (v: string) => void;
 }) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   function targets(
     kind: EffectInput["kind"],
     index: number,
@@ -134,242 +137,323 @@ export function EffectEditor({
   return (
     <Panel title="Account for the prompt’s effects" eyebrow="Trait changes">
       <p className="field-hint">
-        Read the entry in your book. Add its mechanical changes in order; the
-        server validates ownership, costs and limits. Interpret the fiction
-        together.
+        Read the entry in your book. Add its mechanical changes in order, the
+        changes take effect from top to bottom. Expand a change to edit it.
       </p>
       {values.map((effect, i) => (
-        <div className="effect-row" key={i}>
-          <label>
-            Change {i + 1}
-            <select
-              value={effect.kind}
-              onChange={(e) =>
-                onChange(
-                  values.map((x, j) =>
-                    j === i
-                      ? Effect.parse({
-                          kind: e.target.value,
-                          id: crypto.randomUUID(),
-                        })
-                      : x,
-                  ),
-                )
+        <section className="effect-card" key={effect.id ?? i}>
+          <header className="effect-heading">
+            <Button
+              variant="quiet"
+              aria-expanded={!collapsed.has(effect.id ?? String(i))}
+              aria-controls={`effect-${effect.id ?? i}`}
+              onClick={() =>
+                setCollapsed((old) => {
+                  const next = new Set(old),
+                    key = effect.id ?? String(i);
+                  if (next.has(key)) next.delete(key);
+                  else next.add(key);
+                  return next;
+                })
               }
             >
-              {[
-                "Skill",
-                "Resource",
-                "Mark",
-                "Character",
-                "Memory",
-                "Experience",
-                "Slot",
-                "Vampire",
-              ].map((group) => (
-                <optgroup
-                  key={group}
-                  label={group === "Vampire" ? "Ending" : group + " changes"}
-                >
-                  {effectKinds
-                    .filter(
-                      (k) =>
-                        k.toLowerCase().includes(group.toLowerCase()) &&
-                        (k !== "stealResource" || s.game.rules.allowTheft),
-                    )
-                    .map((k) => (
-                      <option key={k} value={k}>
-                        {labels[k]}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          {![
-            "gainSkill",
-            "gainResource",
-            "gainMark",
-            "gainCharacter",
-            "addSlot",
-            "endVampire",
-          ].includes(effect.kind) && (
+              {i + 1}. {labels[effect.kind]}
+            </Button>
+            <IconButton
+              icon="delete"
+              variant="primary"
+              label={`Remove change ${i + 1}`}
+              onClick={() => onChange(values.filter((_, j) => j !== i))}
+            />
+          </header>
+          <div
+            className="effect-row"
+            id={`effect-${effect.id ?? i}`}
+            hidden={collapsed.has(effect.id ?? String(i))}
+          >
             <label>
-              Target
+              Change {i + 1}
               <select
-                value={effect.targetId ?? ""}
+                value={effect.kind}
                 onChange={(e) =>
-                  update(i, { targetId: e.target.value || undefined })
+                  onChange(
+                    values.map((x, j) =>
+                      j === i
+                        ? Effect.parse({
+                            kind: e.target.value,
+                            id: crypto.randomUUID(),
+                          })
+                        : x,
+                    ),
+                  )
                 }
               >
-                <option value="">
-                  Choose a trait (or none if unable to pay)
-                </option>
-                {targets(effect.kind, i).map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.label}
-                  </option>
+                {[
+                  "Skill",
+                  "Resource",
+                  "Mark",
+                  "Character",
+                  "Memory",
+                  "Experience",
+                  "Slot",
+                  "Vampire",
+                ].map((group) => (
+                  <optgroup
+                    key={group}
+                    label={group === "Vampire" ? "Ending" : group + " changes"}
+                  >
+                    {effectKinds
+                      .filter(
+                        (k) =>
+                          k.toLowerCase().includes(group.toLowerCase()) &&
+                          (k !== "stealResource" || s.game.rules.allowTheft),
+                      )
+                      .map((k) => (
+                        <option key={k} value={k}>
+                          {labels[k]}
+                        </option>
+                      ))}
+                  </optgroup>
                 ))}
               </select>
             </label>
-          )}
-          <label>
-            Description / changed text
-            <textarea
-              rows={2}
-              maxLength={2000}
-              value={effect.text}
-              onChange={(e) => update(i, { text: e.target.value })}
-            />
-          </label>
-          {[
-            "gainCharacter",
-            "updateCharacter",
-            "gainMark",
-            "rewriteMark",
-          ].includes(effect.kind) && (
-            <label>
-              {effect.kind.includes("Character")
-                ? "Character name"
-                : "Concealment"}
-              <input
-                value={effect.name}
-                onChange={(e) => update(i, { name: e.target.value })}
-              />
-            </label>
-          )}
-          {["gainCharacter", "updateCharacter"].includes(effect.kind) && (
-            <>
+            {![
+              "gainSkill",
+              "gainResource",
+              "gainMark",
+              "gainCharacter",
+              "addSlot",
+              "endVampire",
+            ].includes(effect.kind) && (
               <label>
-                Mortality
+                Target
                 <select
-                  value={effect.mortality}
-                  onChange={(e) =>
-                    update(i, {
-                      mortality: e.target.value as "mortal" | "immortal",
-                    })
-                  }
+                  value={effect.targetId ?? ""}
+                  onChange={(e) => {
+                    const targetId = e.target.value || undefined;
+                    const current = stages?.[i] ?? s;
+                    const patch: Partial<EffectInput> = { targetId };
+                    if (effect.kind === "updateCharacter") {
+                      const c = current.characters.find(
+                        (x) => x.id === targetId,
+                      );
+                      if (c)
+                        Object.assign(patch, {
+                          name: c.name,
+                          text: c.description,
+                          mortality: c.mortality,
+                          status: c.status,
+                        });
+                    }
+                    if (effect.kind.startsWith("rewrite")) {
+                      const trait = [
+                        ...current.skills,
+                        ...current.marks,
+                        ...current.resources,
+                      ].find((x) => x.id === targetId);
+                      if (trait) {
+                        patch.text = trait.description;
+                        if ("concealment" in trait)
+                          patch.name = trait.concealment;
+                        if ("stationary" in trait)
+                          patch.stationary = trait.stationary;
+                      }
+                      const experience = current.experiences.find(
+                        (x) => x.id === targetId,
+                      );
+                      if (experience) patch.text = experience.text;
+                    }
+                    update(i, patch);
+                  }}
                 >
-                  <option value="mortal">Mortal</option>
-                  <option value="immortal">Immortal</option>
-                </select>
-              </label>
-              <label>
-                Status
-                <select
-                  value={effect.status}
-                  onChange={(e) =>
-                    update(i, {
-                      status: e.target.value as EffectInput["status"],
-                    })
-                  }
-                >
-                  {["alive", "dead", "lost", "converted"].map((x) => (
-                    <option key={x}>{x}</option>
+                  <option value="">
+                    {["checkSkill", "loseResource", "loseSkill"].includes(
+                      effect.kind,
+                    )
+                      ? "Choose a trait (or none if unable to pay)"
+                      : "Choose a record"}
+                  </option>
+                  {targets(effect.kind, i).map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.label}
+                    </option>
                   ))}
                 </select>
               </label>
-            </>
-          )}
-          {["gainResource", "rewriteResource"].includes(effect.kind) && (
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={effect.stationary}
-                onChange={(e) => update(i, { stationary: e.target.checked })}
-              />
-              Stationary
-            </label>
-          )}
-          {["addSlot", "resizeSlot"].includes(effect.kind) && (
-            <label>
-              Experience capacity
-              <input
-                type="number"
-                min={1}
-                max={30}
-                value={effect.capacity}
-                onChange={(e) =>
-                  update(i, { capacity: Number(e.target.value) })
-                }
-              />
-            </label>
-          )}
-          {["transferResource", "restoreMemory"].includes(effect.kind) && (
-            <label>
-              {effect.kind === "restoreMemory" ? "Empty slot" : "Recipient"}
-              <select
-                value={effect.recipientId ?? ""}
-                onChange={(e) =>
-                  update(i, { recipientId: e.target.value || undefined })
-                }
-              >
-                <option value="">Choose</option>
-                {effect.kind === "restoreMemory"
-                  ? (stages?.[i] ?? s).slots
-                      .filter(
-                        (x) =>
-                          x.vampireId === vampireId &&
-                          x.active &&
-                          !(stages?.[i] ?? s).memories.some(
-                            (m) => m.slotId === x.id,
-                          ),
-                      )
-                      .map((x) => (
-                        <option key={x.id} value={x.id}>
-                          Slot {x.ordinal}
-                        </option>
-                      ))
-                  : s.vampires
-                      .filter(
-                        (x) => x.id !== vampireId && x.status === "playing",
-                      )
-                      .map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {x.name}
-                        </option>
-                      ))}
-              </select>
-            </label>
-          )}
-          <Button
-            variant="quiet"
-            onClick={() => onChange(values.filter((_, j) => j !== i))}
-          >
-            Remove change {i + 1}
-          </Button>
-        </div>
+            )}
+            {[
+              "gainSkill",
+              "rewriteSkill",
+              "gainResource",
+              "rewriteResource",
+              "gainMark",
+              "rewriteMark",
+              "gainCharacter",
+              "updateCharacter",
+              "rewriteExperience",
+              "addSlot",
+              "endVampire",
+            ].includes(effect.kind) && (
+              <label>
+                Description / changed text
+                <textarea
+                  aria-label="Description / changed text"
+                  rows={1}
+                  maxLength={2000}
+                  value={effect.text}
+                  onChange={(e) => update(i, { text: e.target.value })}
+                />
+              </label>
+            )}
+            {["gainMark", "rewriteMark"].includes(effect.kind) && (
+              <label>
+                Concealment
+                <input
+                  value={effect.name}
+                  onChange={(e) => update(i, { name: e.target.value })}
+                />
+              </label>
+            )}
+            {["gainCharacter", "updateCharacter"].includes(effect.kind) && (
+              <div className="effect-character-fields">
+                <label>
+                  Character name
+                  <input
+                    value={effect.name}
+                    onChange={(e) => update(i, { name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Mortality
+                  <select
+                    value={effect.mortality}
+                    onChange={(e) =>
+                      update(i, {
+                        mortality: e.target.value as "mortal" | "immortal",
+                      })
+                    }
+                  >
+                    <option value="mortal">Mortal</option>
+                    <option value="immortal">Immortal</option>
+                  </select>
+                </label>
+                <label>
+                  Status
+                  <select
+                    value={effect.status}
+                    onChange={(e) =>
+                      update(i, {
+                        status: e.target.value as EffectInput["status"],
+                      })
+                    }
+                  >
+                    {["alive", "dead", "lost", "converted"].map((x) => (
+                      <option key={x} value={x}>
+                        {x.charAt(0).toUpperCase() + x.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+            {["gainResource", "rewriteResource"].includes(effect.kind) && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={effect.stationary}
+                  onChange={(e) => update(i, { stationary: e.target.checked })}
+                />
+                Stationary
+              </label>
+            )}
+            {["addSlot", "resizeSlot"].includes(effect.kind) && (
+              <label>
+                Experience capacity
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={effect.capacity}
+                  onChange={(e) =>
+                    update(i, { capacity: Number(e.target.value) })
+                  }
+                />
+              </label>
+            )}
+            {["transferResource", "restoreMemory"].includes(effect.kind) && (
+              <label>
+                {effect.kind === "restoreMemory" ? "Empty slot" : "Recipient"}
+                <select
+                  value={effect.recipientId ?? ""}
+                  onChange={(e) =>
+                    update(i, { recipientId: e.target.value || undefined })
+                  }
+                >
+                  <option value="">Choose</option>
+                  {effect.kind === "restoreMemory"
+                    ? (stages?.[i] ?? s).slots
+                        .filter(
+                          (x) =>
+                            x.vampireId === vampireId &&
+                            x.active &&
+                            !(stages?.[i] ?? s).memories.some(
+                              (m) => m.slotId === x.id,
+                            ),
+                        )
+                        .map((x) => (
+                          <option key={x.id} value={x.id}>
+                            Slot {x.ordinal}
+                          </option>
+                        ))
+                    : s.vampires
+                        .filter(
+                          (x) => x.id !== vampireId && x.status === "playing",
+                        )
+                        .map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name}
+                          </option>
+                        ))}
+                </select>
+              </label>
+            )}
+          </div>
+        </section>
       ))}
-      <Button
-        variant="secondary"
-        onClick={() =>
-          onChange([
-            ...values,
-            Effect.parse({ kind: "gainSkill", id: crypto.randomUUID() }),
-          ])
-        }
-      >
-        Add a trait change
-      </Button>
-      <label className="checkbox-label mt-5">
-        <input
-          type="checkbox"
-          checked={omit}
-          onChange={(e) => setOmit(e.target.checked)}
-        />{" "}
-        This prompt explicitly omits an Experience, or I am recording the ending
-        without one.
-      </label>
-      {omit && (
-        <label className="block mt-3">
-          Explain the exemption or ending
-          <textarea
-            required
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
+      <div className="effect-footer-controls">
+        <Button
+          variant="primary"
+          onClick={() =>
+            onChange([
+              ...values,
+              Effect.parse({ kind: "gainSkill", id: crypto.randomUUID() }),
+            ])
+          }
+        >
+          Add a trait change
+        </Button>
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={omit}
+            onChange={(e) => setOmit(e.target.checked)}
           />
+          <span>
+            This prompt explicitly omits an Experience, or I am recording the
+            ending without one.
+          </span>
         </label>
-      )}
+        {omit && (
+          <label className="effect-exception-note">
+            Explain the exemption or ending
+            <textarea
+              required
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+        )}
+      </div>
     </Panel>
   );
 }

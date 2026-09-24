@@ -2,27 +2,45 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { configured, supabase } from "./supabase";
+import { accountKey, configured, supabase } from "./supabase";
 import { Button } from "../components/ui/primitives";
 
 export function TopNav() {
   const path = usePathname();
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!configured()) return;
+    setSignedIn(localStorage.getItem(accountKey) === "1");
+    const expire = () => setExpired(true);
+    const signedOut = (event: StorageEvent) => {
+      if (event.key === accountKey && event.oldValue === "1" && !event.newValue)
+        window.location.assign("/login");
+    };
+    window.addEventListener("storage", signedOut);
+    window.addEventListener("tyov-session-expired", expire);
     const { data } = supabase().auth.onAuthStateChange((_event, session) => {
-      setSignedIn(Boolean(session));
+      if (session) {
+        localStorage.setItem(accountKey, "1");
+        setSignedIn(true);
+        setExpired(false);
+      } else if (localStorage.getItem(accountKey) === "1") setExpired(true);
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      data.subscription.unsubscribe();
+      window.removeEventListener("tyov-session-expired", expire);
+      window.removeEventListener("storage", signedOut);
+    };
   }, []);
   async function signOut() {
     setBusy(true);
     setError("");
     try {
-      const { error } = await supabase().auth.signOut();
+      const { error } = await supabase().auth.signOut({ scope: "local" });
       if (error) throw error;
+      localStorage.removeItem(accountKey);
       // A full navigation clears private room state and any in-memory drafts.
       window.location.assign("/login");
     } catch (e) {
@@ -53,12 +71,14 @@ export function TopNav() {
           >
             Multiplayer
           </Link>
-          {!signedIn && (
+          {(!signedIn || expired) && (
             <Link
               aria-current={path === "/login" ? "page" : undefined}
-              href="/login"
+              href={expired ? "/login?reauth=1" : "/login"}
+              target={expired ? "_blank" : undefined}
+              rel={expired ? "noopener" : undefined}
             >
-              Account
+              {expired ? "Sign in again" : "Account"}
             </Link>
           )}
           {signedIn && (

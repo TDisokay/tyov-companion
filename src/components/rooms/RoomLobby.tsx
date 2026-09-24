@@ -56,12 +56,11 @@ export function RoomLobby({
     <div className="space-y-6">
       <header>
         <p className="eyebrow">Company through the centuries</p>
-        <h1>The correspondence room.</h1>
+        <h1>Multiplayer</h1>
         <p className="lede">
           Share a world, its people, and the things you leave behind.
         </p>
       </header>
-      {settings}
       {simulated && (
         <p className="note">
           Local lobby rehearsal. The code DEMO-1204 works only in this preview;
@@ -69,7 +68,7 @@ export function RoomLobby({
           the sample record.
         </p>
       )}
-      {!connected && (
+      {!connected && room && (
         <p role="status" className="note">
           Connection unavailable. Room actions are paused.
         </p>
@@ -117,6 +116,7 @@ export function RoomLobby({
                     ? "Each vampire writes letters asynchronously. Coordinate the passage of time together."
                     : "One vampire acts at a time. Dice and the shared record follow the current turn."}
                 </p>
+                {settings}
                 <Button
                   type="submit"
                   disabled={busy || !title.trim() || !connected}

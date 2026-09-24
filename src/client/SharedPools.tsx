@@ -1,9 +1,16 @@
 "use client";
 import { useState } from "react";
 import type { GameSnapshot } from "../domain/types";
+import { RecordActions } from "./RecordEditor";
 import { Badge, Empty, Panel } from "../components/ui/primitives";
 
-export function SharedPools({ snapshot: s }: { snapshot: GameSnapshot }) {
+export function SharedPools({
+  snapshot: s,
+  vampireId: ownId,
+}: {
+  snapshot: GameSnapshot;
+  vampireId?: string | undefined;
+}) {
   const [kind, setKind] = useState("characters");
   const [vampireId, setVampireId] = useState("");
   const [query, setQuery] = useState("");
@@ -33,11 +40,17 @@ export function SharedPools({ snapshot: s }: { snapshot: GameSnapshot }) {
       matches(`${r.description} ${name(r.holderId)}`),
   );
   return (
-    <Panel title="Shared Characters & Resources">
-      <p className="field-hint">
-        One room-wide record. Relationships are labeled by vampire; Resources
-        show their holder. Matching names can belong to distinct Characters.
-      </p>
+    <Panel
+      title="Shared Characters & Resources"
+      aside={
+        ownId && (
+          <RecordActions
+            collection={kind === "characters" ? "characters" : "resources"}
+            vampireId={ownId}
+          />
+        )
+      }
+    >
       <div className="section-nav" role="group" aria-label="Shared collections">
         <button
           type="button"
@@ -108,6 +121,13 @@ export function SharedPools({ snapshot: s }: { snapshot: GameSnapshot }) {
                     ))}
                   </dl>
                   {!links.length && <p>No relationships recorded.</p>}
+                  <div className="card-actions">
+                    <RecordActions
+                      collection="characters"
+                      vampireId={c.createdByVampireId}
+                      id={c.id}
+                    />
+                  </div>
                 </article>
               );
             })
@@ -127,6 +147,13 @@ export function SharedPools({ snapshot: s }: { snapshot: GameSnapshot }) {
                       : "Portable"
                     : `${r.kind === "diary" ? "Diary" : "Memory container"} · ${s.memories.filter((m) => m.containerId === r.id).length}/${r.memoryCapacity} Memories`}
                 </p>
+                <div className="card-actions">
+                  <RecordActions
+                    collection="resources"
+                    vampireId={r.holderId}
+                    id={r.id}
+                  />
+                </div>
               </article>
             ))}
       </div>

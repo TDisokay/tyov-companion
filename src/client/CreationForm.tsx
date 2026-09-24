@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Creation, type CreationInput } from "../application/contracts";
 import { Button, Panel, ErrorNotice } from "../components/ui/primitives";
+import type { GameSnapshot } from "../domain/types";
 const blank = (): CreationInput => ({
   name: "",
   origin: "",
@@ -78,8 +79,10 @@ export const example = (): CreationInput => ({
 });
 export function CreationForm({
   onSubmit,
+  snapshot,
 }: {
   onSubmit: (input: CreationInput) => Promise<void>;
+  snapshot?: GameSnapshot;
 }) {
   const [step, setStep] = useState(0);
   const steps = [
@@ -165,15 +168,16 @@ export function CreationForm({
                 />
               </label>
               <label>
-                Time and place
+                Chronicle starting date and place
                 <input
+                  maxLength={200}
                   value={data.chronology}
                   onChange={(e) => change({ chronology: e.target.value })}
                 />
               </label>
             </div>
             <label>
-              Origin
+              Mortal background
               <textarea
                 required
                 value={data.origin}
@@ -249,11 +253,55 @@ export function CreationForm({
             <div className="space-y-4">
               {data.mortals.map((person, i) => (
                 <div className="creation-grid" key={i}>
+                  {snapshot && snapshot.game.mode !== "solo" && (
+                    <label className="shared-mortal-choice">
+                      <select
+                        aria-label={`Mortal ${i + 1}: use a shared character`}
+                        value={person.characterId ?? ""}
+                        onChange={(e) => {
+                          const shared = snapshot.characters.find(
+                            (c) => c.id === e.target.value,
+                          );
+                          change({
+                            mortals: data.mortals.map((x, j) =>
+                              j === i
+                                ? shared
+                                  ? {
+                                      characterId: shared.id,
+                                      name: shared.name,
+                                      description: "",
+                                    }
+                                  : { name: "", description: "" }
+                                : x,
+                            ),
+                          });
+                        }}
+                      >
+                        <option value="">Create a new mortal</option>
+                        {snapshot.characters
+                          .filter(
+                            (c) =>
+                              c.mortality === "mortal" &&
+                              c.status === "alive" &&
+                              !data.mortals.some(
+                                (m, j) => j !== i && m.characterId === c.id,
+                              ),
+                          )
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} — {c.description}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
                   <label>
-                    Mortal {i + 1}: name
+                    Mortal {i + 1}: Name
                     <input
+                      aria-label={`Mortal ${i + 1}: name`}
                       required
                       value={person.name}
+                      readOnly={Boolean(person.characterId)}
                       onChange={(e) =>
                         change({
                           mortals: data.mortals.map((x, j) =>
@@ -264,7 +312,7 @@ export function CreationForm({
                     />
                   </label>
                   <label>
-                    Relationship and description
+                    Relationship and Description
                     <input
                       required
                       value={person.description}
@@ -280,17 +328,6 @@ export function CreationForm({
                 </div>
               ))}
             </div>
-            <Button
-              variant="quiet"
-              disabled={data.mortals.length >= 12}
-              onClick={() =>
-                change({
-                  mortals: [...data.mortals, { name: "", description: "" }],
-                })
-              }
-            >
-              Add another mortal
-            </Button>
           </Panel>
         )}
         {step === 4 && (

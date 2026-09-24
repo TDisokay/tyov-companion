@@ -10,7 +10,13 @@ export const Creation = z
       .array(z.object({ description: text, stationary: z.boolean() }))
       .length(3),
     mortals: z
-      .array(z.object({ name: text.max(200), description: text }))
+      .array(
+        z.object({
+          name: text.max(200),
+          description: text,
+          characterId: z.string().uuid().optional(),
+        }),
+      )
       .min(3)
       .max(12),
     immortal: z.object({ name: text.max(200), description: text }),
@@ -84,6 +90,54 @@ export const Draft = z
   })
   .strict();
 export const Command = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("saveRecord"),
+      collection: z.enum([
+        "memories",
+        "skills",
+        "marks",
+        "characters",
+        "resources",
+        "journal",
+      ]),
+      id: z.string().uuid().optional(),
+      vampireId: z.string().uuid(),
+      data: z
+        .object({
+          text: text.max(20000),
+          name: z.string().trim().max(200).default(""),
+          concealment: z.string().max(2000).default(""),
+          checked: z.boolean().default(false),
+          stationary: z.boolean().default(false),
+          state: z.enum(["active", "lost"]).default("active"),
+          mortality: z.enum(["mortal", "immortal"]).default("mortal"),
+          status: z
+            .enum(["alive", "dead", "lost", "converted"])
+            .default("alive"),
+          slotId: z.string().uuid().optional(),
+          experiences: z
+            .array(z.object({ id: z.string().uuid(), text }))
+            .max(30)
+            .default([]),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("deleteRecord"),
+      collection: z.enum([
+        "memories",
+        "skills",
+        "marks",
+        "characters",
+        "resources",
+        "journal",
+      ]),
+      id: z.string().uuid(),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal("setTimeline"),

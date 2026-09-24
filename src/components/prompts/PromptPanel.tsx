@@ -88,9 +88,6 @@ export function PromptPanel({
       <header>
         <p className="eyebrow">A page in the long night</p>
         <h1>Through the years.</h1>
-        <p className="lede">
-          An event becomes an Experience. Decide what deserves to remain.
-        </p>
       </header>
       {!canAct && !done && (
         <p role="status" className="note">
@@ -110,15 +107,6 @@ export function PromptPanel({
             : "The next encounter"
         }
         eyebrow="The prompt"
-        aside={
-          <Badge>
-            {practice
-              ? "Original practice exercise"
-              : letterRequired
-                ? "Letter"
-                : "Chronicle"}
-          </Badge>
-        }
       >
         {pending ? (
           <>
