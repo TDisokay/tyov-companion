@@ -3,15 +3,18 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameSnapshot, NavigationRoll } from "../domain/types";
 import type { GameCommand, EffectInput } from "../application/contracts";
+import { Journal } from "./Journal";
+import { RecordEditorProvider } from "./RecordEditor";
 import { SharedPools } from "./SharedPools";
 import { CharacterRecord } from "../components/record/CharacterRecord";
 import { PromptPanel } from "../components/prompts/PromptPanel";
 import { emptyDraft, type ResolutionDraft } from "../components/prompts/model";
 import { ActivityFeed } from "../components/rooms/ActivityFeed";
 import { Button, Panel, ErrorNotice } from "../components/ui/primitives";
+import { IconButton } from "../components/ui/Dialog";
 import { CreationForm } from "./CreationForm";
 import { EffectEditor } from "./EffectEditor";
-import { api, configured, supabase } from "./supabase";
+import { api, configured, supabase, sessionExpired } from "./supabase";
 import {
   commitSolo,
   loadSolo,
@@ -47,7 +50,22 @@ export function GameClient({
     [omit, setOmit] = useState(false),
     [note, setNote] = useState(""),
     [viewId, setViewId] = useState("");
-  const [journalBody, setJournalBody] = useState("");
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (mode !== "room" || !configured()) return;
+    const expire = () => setExpired(true);
+    window.addEventListener("tyov-session-expired", expire);
+    const { data } = supabase().auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        setExpired(false);
+        setError("");
+      }
+    });
+    return () => {
+      window.removeEventListener("tyov-session-expired", expire);
+      data.subscription.unsubscribe();
+    };
+  }, [mode]);
   const [notifications, setNotifications] = useState<
     { id: string; text: string }[]
   >([]);
@@ -97,7 +115,7 @@ export function GameClient({
       const {
         data: { session },
       } = await supabase().auth.getSession();
-      if (!session) throw new Error("Sign in to open this room.");
+      if (!session) throw sessionExpired();
       const result = (await api(`/api/rooms/${id}`)) as RoomResponse;
       if (epoch !== refreshEpoch.current) return;
       setUserId(session.user.id);
@@ -119,7 +137,7 @@ export function GameClient({
       refresh().catch((e) => {
         if (!disposed) {
           setError(e.message);
-          if (/access|Sign in|expired/.test(e.message)) setState(null);
+          if (/do not have access/.test(e.message)) setState(null);
         }
       });
     void update();
@@ -258,7 +276,9 @@ export function GameClient({
     }
   }
   async function send(command: GameCommand) {
-    if (lock.current || !state) return;
+    if (lock.current || !state)
+      throw new Error("Wait for the current change to finish.");
+    if (expired) throw sessionExpired();
     lock.current = true;
     refreshEpoch.current++;
     refreshInFlight.current = null;
@@ -391,6 +411,7 @@ export function GameClient({
   const canAct = Boolean(
     own &&
     own.status === "playing" &&
+    !expired &&
     state.game.status === "playing" &&
     (mode === "solo" || online) &&
     (state.game.mode !== "live" || state.liveTurn?.vampireId === own.id),
@@ -420,197 +441,219 @@ export function GameClient({
         : {}),
     }));
   return (
-    <div className="home" style={{ maxWidth: 1400 }}>
-      <div className="runtime-header">
-        <h2>{state.game.title}</h2>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" onClick={() => void exportJournal()}>
-            Export journal
-          </Button>
-          {mode === "solo" && (
-            <Button
-              variant="secondary"
-              onClick={() =>
-                download(
-                  "tyov-save.json",
-                  JSON.stringify(archive(currentState), null, 2),
-                )
-              }
-            >
-              Export save
-            </Button>
-          )}
-          <Button
-            variant="secondary"
-            onClick={() => void refresh().catch((e) => setError(e.message))}
-          >
-            Reload record
-          </Button>
-        </div>
-      </div>
-      <section className="timeline-panel" aria-label="Story timeline">
-        <div>
-          <p className="eyebrow">In-world time</p>
-          <strong>
-            {state.game.chronology || own?.chronology || "Date not set"}
-          </strong>
-          {state.game.region && <span> · {state.game.region}</span>}
-        </div>
-        {(mode === "solo" || meta?.ownerId === userId) &&
-          state.game.status !== "ended" && (
-            <Button
+    <RecordEditorProvider
+      snapshot={state}
+      owner={mode === "solo" || meta?.ownerId === userId}
+      enabled={
+        Boolean(own) && !expired && !saving && (mode === "solo" || online)
+      }
+      send={send}
+    >
+      <div className="home" style={{ maxWidth: 1400 }}>
+        <div className="runtime-header">
+          <h2>{state.game.title}</h2>
+          <div className="flex flex-wrap gap-2">
+            <IconButton
+              icon="download"
+              label="Export journal"
               variant="primary"
-              onClick={() => {
-                setChronology(state.game.chronology || own?.chronology || "");
-                setRegion(state.game.region);
-                setEditingTime(!editingTime);
-              }}
-            >
-              Update story time
-            </Button>
-          )}
-        {editingTime && (
-          <form
-            className="timeline-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send({ kind: "setTimeline", chronology, region })
-                .then(() => setEditingTime(false))
-                .catch(() => {});
-            }}
-          >
-            <label>
-              Current date or era
-              <input
-                required
-                maxLength={200}
-                placeholder="e.g. Winter, 1450 — twenty years later"
-                value={chronology}
-                onChange={(e) => setChronology(e.target.value)}
+              onClick={() => void exportJournal()}
+            />
+            {mode === "solo" && (
+              <IconButton
+                icon="download"
+                label="Export save"
+                variant="secondary"
+                onClick={() =>
+                  download(
+                    "tyov-save.json",
+                    JSON.stringify(archive(currentState), null, 2),
+                  )
+                }
               />
-            </label>
-            <label>
-              Current place
-              <input
-                maxLength={200}
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                placeholder="e.g. Venice"
-              />
-            </label>
-            <Button type="submit" disabled={saving || !chronology.trim()}>
-              Save story time
-            </Button>
-          </form>
-        )}
-      </section>
-      <aside
-        className="activity-notifications"
-        aria-live="polite"
-        aria-label="Activity notifications"
-      >
-        {notifications.map((n) => (
-          <div className="activity-toast" key={n.id}>
-            <span>{n.text}</span>
-            <Button
-              variant="quiet"
-              disabled={saving}
-              onClick={() => {
-                setPage("activity");
-                setUnread(0);
-                setNotifications([]);
-              }}
-            >
-              View activity
-            </Button>
-            <button
-              type="button"
-              aria-label="Dismiss notification"
-              onClick={() =>
-                setNotifications((old) => old.filter((x) => x.id !== n.id))
-              }
-            >
-              ×
-            </button>
+            )}
+            <IconButton
+              icon="reload"
+              label="Reload record"
+              variant="secondary"
+              onClick={() => void refresh().catch((e) => setError(e.message))}
+            />
           </div>
-        ))}
-      </aside>
-      {error && <ErrorNotice message={error} />}
-      {state.game.status === "creation" && mode === "room" && (
-        <p className="note">
-          Waiting for each player to create a vampire. The owner starts the
-          chronicle when everyone is ready.
-        </p>
-      )}
-      {!own && state.game.status === "creation" ? (
-        <CreationForm
-          onSubmit={(creation) => send({ kind: "createVampire", creation })}
-        />
-      ) : (
-        <>
-          <div
-            className="game-nav chronicle-nav"
-            role="group"
-            aria-label="Chronicle panels"
-          >
-            {(
-              [
-                "prompt",
-                "record",
-                ...(mode === "room" ? ["shared"] : []),
-                "journal",
-                "activity",
-                ...(mode === "room" ? ["room"] : []),
-              ] as Page[]
-            ).map((p) => (
+        </div>
+        <section className="timeline-panel" aria-label="Story timeline">
+          <div>
+            <p className="eyebrow">In-world time</p>
+            <strong>{state.game.chronology || "Date not set"}</strong>
+            {state.game.region && <span> · {state.game.region}</span>}
+          </div>
+          {(mode === "solo" || meta?.ownerId === userId) &&
+            state.game.status === "playing" && (
               <Button
-                key={p}
-                disabled={saving}
-                variant={page === p ? "primary" : "secondary"}
-                aria-pressed={page === p}
+                disabled={saving || expired || (mode === "room" && !online)}
+                variant="primary"
                 onClick={() => {
-                  setPage(p);
-                  if (p === "activity") setUnread(0);
-                  document
-                    .querySelector(".runtime-header")
-                    ?.scrollIntoView({ block: "start" });
+                  setChronology(state.game.chronology);
+                  setRegion(state.game.region);
+                  setEditingTime(!editingTime);
                 }}
               >
-                {p === "record"
-                  ? "Record"
-                  : p === "prompt"
-                    ? "Prompt"
-                    : p === "journal"
-                      ? "Journal"
-                      : p === "shared"
-                        ? "Shared"
-                        : p === "activity"
-                          ? `Activity${unread ? ` (${unread})` : ""}`
-                          : "Room"}
+                Update story time
               </Button>
-            ))}
-          </div>
-          {page === "record" && state.vampires.length > 1 && (
-            <label>
-              View a vampire
-              <select
-                value={selected?.id ?? ""}
-                onChange={(e) => setViewId(e.target.value)}
-              >
-                {state.vampires.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            )}
+          {editingTime && (
+            <form
+              className="timeline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send({ kind: "setTimeline", chronology, region })
+                  .then(() => setEditingTime(false))
+                  .catch(() => {});
+              }}
+            >
+              <label>
+                Current date or era
+                <input
+                  required
+                  maxLength={200}
+                  placeholder="e.g. Winter, 1450 — twenty years later"
+                  value={chronology}
+                  onChange={(e) => setChronology(e.target.value)}
+                />
+              </label>
+              <label>
+                Current place
+                <input
+                  maxLength={200}
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  placeholder="e.g. Venice"
+                />
+              </label>
+              <Button type="submit" disabled={saving || !chronology.trim()}>
+                Save story time
+              </Button>
+            </form>
           )}
-          <div className="runtime-layout">
-            <main>
+        </section>
+        <aside
+          className="activity-notifications"
+          aria-live="polite"
+          aria-label="Activity notifications"
+        >
+          {notifications.map((n) => (
+            <div className="activity-toast" key={n.id}>
+              <span>{n.text}</span>
+              <Button
+                variant="quiet"
+                disabled={saving}
+                onClick={() => {
+                  setPage("activity");
+                  setUnread(0);
+                  setNotifications([]);
+                }}
+              >
+                View activity
+              </Button>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() =>
+                  setNotifications((old) => old.filter((x) => x.id !== n.id))
+                }
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </aside>
+        {expired ? (
+          <p role="status" className="note">
+            Your session expired. Your record and drafts are still here.{" "}
+            <Link href="/login?reauth=1" target="_blank" rel="noopener">
+              Sign in again
+            </Link>{" "}
+            to continue, or use Sign out.
+          </p>
+        ) : (
+          error && <ErrorNotice message={error} />
+        )}
+        {state.game.status === "creation" && mode === "room" && (
+          <p className="note">
+            Waiting for each player to create a vampire. The owner starts the
+            chronicle when everyone is ready.
+          </p>
+        )}
+        {!own && state.game.status === "creation" ? (
+          <CreationForm
+            snapshot={state}
+            onSubmit={(creation) => send({ kind: "createVampire", creation })}
+          />
+        ) : (
+          <>
+            <div
+              className="game-nav chronicle-nav"
+              role="group"
+              aria-label="Chronicle panels"
+            >
+              {(
+                [
+                  "prompt",
+                  "record",
+                  ...(mode === "room" ? ["shared"] : []),
+                  "journal",
+                  "activity",
+                  ...(mode === "room" ? ["room"] : []),
+                ] as Page[]
+              ).map((p) => (
+                <Button
+                  key={p}
+                  disabled={saving}
+                  variant={page === p ? "primary" : "secondary"}
+                  aria-pressed={page === p}
+                  onClick={() => {
+                    setPage(p);
+                    if (p === "activity") setUnread(0);
+                    document
+                      .querySelector(".runtime-header")
+                      ?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  {p === "record"
+                    ? "Record"
+                    : p === "prompt"
+                      ? "Prompt"
+                      : p === "journal"
+                        ? "Journal"
+                        : p === "shared"
+                          ? "Shared"
+                          : p === "activity"
+                            ? `Activity${unread ? ` (${unread})` : ""}`
+                            : "Room"}
+                </Button>
+              ))}
+            </div>
+            {page === "record" && state.vampires.length > 1 && (
+              <label className="vampire-picker">
+                <select
+                  value={selected?.id ?? ""}
+                  onChange={(e) => setViewId(e.target.value)}
+                >
+                  {state.vampires.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="runtime-layout">
+              <main>
                 <>
-                  {page === "shared" && <SharedPools snapshot={state} />}
+                  {page === "shared" && (
+                    <SharedPools snapshot={state} vampireId={own?.id} />
+                  )}
                   {page === "activity" && (
-                    <Panel title="Recent activity" eyebrow="The passsing hour">
+                    <Panel title="Recent activity">
                       <ActivityFeed items={items} />
                     </Panel>
                   )}
@@ -670,80 +713,7 @@ export function GameClient({
                     />
                   )}
                   {page === "journal" && (
-                    <Panel title="Letters and Accounts">
-                      {own && (
-                        <form
-                          className="space-y-3 mb-6"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void send({
-                              kind: "writeJournal",
-                              body: journalBody,
-                            })
-                              .then(() => setJournalBody(""))
-                              .catch(() => {});
-                          }}
-                        >
-                          <label>
-                            Add a letter or an account
-                            <textarea
-                              required
-                              maxLength={20000}
-                              rows={5}
-                              value={journalBody}
-                              onChange={(e) => setJournalBody(e.target.value)}
-                            />
-                          </label>
-                          <Button
-                            type="submit"
-                            disabled={saving || !journalBody.trim()}
-                          >
-                            Save account
-                          </Button>
-                        </form>
-                      )}
-                      {!state.journal.length && (
-                        <p>No entries have been written yet.</p>
-                      )}
-                      {[...state.journal]
-                        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-                        .map((j) => {
-                          const resolution = state.resolutions.find(
-                            (r) => r.id === j.resolutionId,
-                          );
-                          return (
-                            <details
-                              key={j.id}
-                              className="journal-entry journal-card"
-                            >
-                              <summary>
-                                <strong>
-                                  {state.vampires.find(
-                                    (v) => v.id === j.vampireId,
-                                  )?.name ?? "Unknown author"}
-                                </strong>
-                                <span className="journal-context">
-                                  {j.chronology || "Story date not recorded"} ·{" "}
-                                  {j.region || "Place not recorded"}
-                                </span>
-                                <span className="journal-context">
-                                  {resolution
-                                    ? `Prompt ${resolution.prompt.number}, entry ${resolution.prompt.tier}`
-                                    : "Freeform account"}
-                                </span>
-                                <span className="journal-preview">
-                                  {j.body.slice(0, 180)}
-                                  {j.body.length > 180 ? "…" : ""}
-                                </span>
-                                <span className="field-hint">
-                                  Open / close account
-                                </span>
-                              </summary>
-                              <p className="journal-body">{j.body}</p>
-                            </details>
-                          );
-                        })}
-                    </Panel>
+                    <Journal snapshot={state} vampireId={own?.id} />
                   )}
                   {page === "room" && meta && (
                     <Panel title="Around the table">
@@ -836,10 +806,11 @@ export function GameClient({
                     </Panel>
                   )}
                 </>
-            </main>
-          </div>
-        </>
-      )}
-    </div>
+              </main>
+            </div>
+          </>
+        )}
+      </div>
+    </RecordEditorProvider>
   );
 }

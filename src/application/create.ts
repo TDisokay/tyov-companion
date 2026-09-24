@@ -103,11 +103,34 @@ export function addVampire(
     ...c.mortals.map((x) => ({ ...x, mortality: "mortal" as const })),
     { ...c.immortal, mortality: "immortal" as const },
   ].forEach((person) => {
+    if ("characterId" in person && person.characterId) {
+      const shared = s.characters.find(
+        (x) =>
+          x.id === person.characterId &&
+          x.mortality === "mortal" &&
+          x.status === "alive",
+      );
+      if (!shared) throw new Error("Choose an available shared mortal.");
+      if (
+        s.relationships.some(
+          (x) => x.characterId === shared.id && x.vampireId === id,
+        )
+      )
+        throw new Error("Choose each shared mortal only once.");
+      s.relationships.push({
+        ...base,
+        characterId: shared.id,
+        description: person.description,
+      });
+      return;
+    }
     const characterId = r.id();
     s.characters.push({
       id: characterId,
       gameId: s.game.id,
-      ...person,
+      name: person.name,
+      description: person.description,
+      mortality: person.mortality,
       status: "alive",
       createdByVampireId: id,
       representsVampireId: null,

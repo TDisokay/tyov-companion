@@ -56,6 +56,7 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
       "0002_creation.sql",
       "0003_runtime.sql",
       "0004_timeline_public_journal.sql",
+      "0005_record_editing.sql",
     ])
       await db.exec(
         await readFile(
@@ -121,7 +122,35 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
     };
     const c = await command(owner, { kind: "createVampire", creation });
     await roomCommand(room.id, owner, c, run);
-    await command(guest, { kind: "createVampire", creation });
+    await assert.rejects(
+      command(owner, {
+        kind: "setTimeline",
+        chronology: "1400",
+        region: "Rome",
+      }),
+      /Start the chronicle/,
+    );
+    await assert.rejects(
+      command(owner, { kind: "writeJournal", body: "Too early" }),
+      /Start the chronicle/,
+    );
+    const waiting = (await readRoom(room.id, owner.id, run)).state;
+    await command(guest, {
+      kind: "createVampire",
+      creation: {
+        ...creation,
+        mortals: [
+          { ...creation.mortals[0], characterId: waiting.characters[0].id },
+          ...creation.mortals.slice(1),
+        ],
+      },
+    });
+    assert.equal(
+      (await readRoom(room.id, owner.id, run)).state.relationships.filter(
+        (x) => x.characterId === waiting.characters[0].id,
+      ).length,
+      2,
+    );
     await assert.rejects(command(guest, { kind: "start" }), /owner/);
     await command(owner, { kind: "start" });
     await assert.rejects(
@@ -204,6 +233,125 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
     const activityView = await readRoom(room.id, owner.id, run, "activity");
     assert.equal(activityView.state.memories.length, 0);
     assert.ok(activityView.state.logs.length <= 20);
+    // Every editor goes through the real SQL persistence path, including dependent deletion.
+    for (const collection of [
+      "skills",
+      "marks",
+      "characters",
+      "resources",
+      "journal",
+      "memories",
+    ]) {
+      const before = (await readRoom(room.id, owner.id, run)).state;
+      if (collection === "memories")
+        await command(owner, {
+          kind: "deleteRecord",
+          collection,
+          id: before.memories[0].id,
+        });
+      await command(guest, {
+        kind: "saveRecord",
+        collection,
+        vampireId: v.id,
+        data: {
+          text: "Added by a member",
+          name: "New record",
+          slotId: before.memories[0].slotId,
+        },
+      });
+      let current = (await readRoom(room.id, owner.id, run)).state;
+      const added = current[collection].find(
+        (x) => !before[collection].some((old) => old.id === x.id),
+      );
+      assert.ok(added);
+      await assert.rejects(
+        command(guest, { kind: "deleteRecord", collection, id: added.id }),
+        /Only the owner/,
+      );
+      await command(guest, {
+        kind: "saveRecord",
+        collection,
+        id: added.id,
+        vampireId: v.id,
+        data: { text: "Edited by a member", name: "Updated record" },
+      });
+      current = (await readRoom(room.id, owner.id, run)).state;
+      assert.equal(
+        current[collection].find((x) => x.id === added.id)[
+          collection === "journal"
+            ? "body"
+            : collection === "memories"
+              ? "theme"
+              : "description"
+        ],
+        collection === "memories" ? "Updated record" : "Edited by a member",
+      );
+      await command(owner, { kind: "deleteRecord", collection, id: added.id });
+      current = (await readRoom(room.id, owner.id, run)).state;
+      assert.ok(!current[collection].some((x) => x.id === added.id));
+      assert.ok(!current.experiences.some((x) => x.memoryId === added.id));
+      assert.ok(!current.relationships.some((x) => x.characterId === added.id));
+    }
+    await command(guest, { kind: "reserve" });
+    const permanentState = (await readRoom(room.id, guest.id, run)).state;
+    const guestVampire = permanentState.vampires.find(
+      (x) => x.playerId === guest.id,
+    );
+    const permanent = permanentState.memories.find(
+      (x) => x.vampireId === guestVampire.id,
+    );
+    await command(guest, {
+      kind: "resolve",
+      resolutionId: permanentState.resolutions.find(
+        (x) => x.vampireId === guestVampire.id && x.status === "reserved",
+      ).id,
+      draft: {
+        ...emptyDraft(),
+        journal: "An indelible memory.",
+        effectsConfirmed: true,
+      },
+      effects: [{ kind: "permanentMemory", targetId: permanent.id }],
+      omitExperience: true,
+      exceptionNote: "Testing an ending's permanent Memory.",
+    });
+    const experience = permanentState.experiences.find(
+      (x) => x.memoryId === permanent.id,
+    );
+    await command(guest, {
+      kind: "saveRecord",
+      collection: "memories",
+      id: permanent.id,
+      vampireId: guestVampire.id,
+      data: {
+        text: "Corrected theme",
+        name: "Corrected theme",
+        experiences: [
+          { id: experience.id, text: "Corrected prose, still permanent." },
+        ],
+      },
+    });
+    const corrected = (await readRoom(room.id, owner.id, run)).state;
+    assert.equal(
+      corrected.memories.find((x) => x.id === permanent.id).location,
+      "permanent",
+    );
+    assert.equal(
+      corrected.experiences.find((x) => x.id === experience.id).text,
+      "Corrected prose, still permanent.",
+    );
+    await assert.rejects(
+      command(guest, {
+        kind: "deleteRecord",
+        collection: "memories",
+        id: permanent.id,
+      }),
+      /Only the owner/,
+    );
+    await command(owner, {
+      kind: "deleteRecord",
+      collection: "memories",
+      id: permanent.id,
+    });
     await command(guest, { kind: "leave" });
     await assert.rejects(readRoom(room.id, guest.id, run), /access/);
     assert.equal(

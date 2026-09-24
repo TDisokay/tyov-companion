@@ -29,14 +29,16 @@ export function Panel({
   eyebrow,
   children,
   aside,
+  className = "",
 }: {
   title: string;
   eyebrow?: string;
   children: ReactNode;
   aside?: ReactNode;
+  className?: string;
 }) {
   return (
-    <section className="panel">
+    <section className={`panel ${className}`.trim()}>
       <header className="panel-heading">
         <div>
           {eyebrow && <p className="eyebrow">{eyebrow}</p>}

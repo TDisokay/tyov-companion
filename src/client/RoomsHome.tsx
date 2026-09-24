@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { RoomLobby } from "../components/rooms/RoomLobby";
 import { emptyGame } from "../application/create";
-import { api, configured } from "./supabase";
+import { api, configured, supabase, SessionExpiredError } from "./supabase";
 import { ErrorNotice } from "../components/ui/primitives";
 export function RoomsHome() {
   const [rooms, setRooms] = useState<
@@ -13,11 +13,26 @@ export function RoomsHome() {
   const [theft, setTheft] = useState(false),
     [fast, setFast] = useState(false);
   const requestId = useRef<{ id: string; signature: string } | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
   useEffect(() => {
-    if (configured())
+    if (!configured()) return;
+    const load = () =>
       void api("/api/rooms")
         .then(setRooms)
-        .catch((e) => setError(e.message));
+        .catch((e) => {
+          if (e instanceof SessionExpiredError) {
+            setAuthenticated(false);
+            setError("");
+          } else setError(e.message);
+        });
+    const { data } = supabase().auth.onAuthStateChange((_event, session) => {
+      setAuthenticated(Boolean(session));
+      if (session) {
+        setError("");
+        setTimeout(load, 0);
+      }
+    });
+    return () => data.subscription.unsubscribe();
   }, []);
   return (
     <div className="home">
@@ -28,6 +43,12 @@ export function RoomsHome() {
       ) : (
         <>
           {error && <ErrorNotice message={error} />}
+          {!authenticated && (
+            <p className="note">
+              <Link href="/login?reauth=1">Sign in</Link> to create or join a
+              room.
+            </p>
+          )}
           <RoomLobby
             settings={
               <div className="game-nav">
@@ -61,7 +82,7 @@ export function RoomsHome() {
               "Rooms",
               "epistolary",
             )}
-            connected
+            connected={authenticated}
             onCreate={async (title, mode) => {
               const signature = JSON.stringify({ title, mode, theft, fast });
               if (requestId.current?.signature !== signature)

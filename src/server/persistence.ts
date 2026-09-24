@@ -112,6 +112,35 @@ export async function persistDelta(
   before: GameSnapshot,
   after: GameSnapshot,
 ) {
+  // Delete dependants first; unchanged collections never issue deletes.
+  for (const key of [
+    "experiences",
+    "relationships",
+    "journal",
+    "memories",
+    "skills",
+    "marks",
+    "characters",
+    "resources",
+  ] as const) {
+    const retained = new Set(
+      after[key].map((item) => rowKey(key, toRow(key, item))),
+    );
+    for (const item of before[key]) {
+      const row = toRow(key, item);
+      if (retained.has(rowKey(key, row))) continue;
+      if (key === "relationships")
+        await db.query(
+          "delete from public.character_relationships where room_id=$1 and character_id=$2 and vampire_id=$3",
+          [before.game.id, row.character_id, row.vampire_id],
+        );
+      else
+        await db.query(
+          `delete from public.${collections[key]} where room_id=$1 and id=$2`,
+          [before.game.id, row.id],
+        );
+    }
+  }
   for (const [key, table] of Object.entries(collections) as [
     Collection,
     string,

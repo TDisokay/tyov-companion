@@ -243,7 +243,14 @@ export async function roomCommand(
         409,
         "The room changed. Reload it, review your draft, and submit again.",
       );
-    const state = await loadSnapshot(db, id, "prompt"),
+    const state = await loadSnapshot(
+        db,
+        id,
+        data.command.kind === "saveRecord" ||
+          data.command.kind === "deleteRecord"
+          ? "full"
+          : "prompt",
+      ),
       members = await db.query(
         "select user_id from public.room_members where room_id=$1 and active order by seat",
         [id],
@@ -308,6 +315,11 @@ export async function roomCommand(
     } else {
       try {
         const result = executeGame(state, data.command, actor, runtime);
+        if (
+          data.command.kind === "saveRecord" ||
+          data.command.kind === "deleteRecord"
+        )
+          await db.query("select set_config('tyov.record_edit','on',true)");
         let before = state;
         for (const step of result.steps) {
           await persistDelta(db, before, step);

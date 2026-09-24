@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { GameSnapshot, Memory, UUID } from "../../domain/types";
 import { memoryViews } from "../../domain/engine/memories";
+import { RecordActions } from "../../client/RecordEditor";
 import { Badge, Empty, Panel } from "../ui/primitives";
 
 type Shelf = "remembered" | "diary" | "permanent" | "forgotten";
@@ -64,6 +65,13 @@ export function CharacterRecord({
         {m.ruleReference && (
           <p className="small muted">Rule: {m.ruleReference}</p>
         )}
+        <div className="card-actions">
+          <RecordActions
+            collection="memories"
+            vampireId={vampireId}
+            id={m.id}
+          />
+        </div>
       </article>
     );
   }
@@ -74,6 +82,9 @@ export function CharacterRecord({
           <p className="eyebrow">The character record</p>
           <h1>{vampire.name}</h1>
           <p className="lede">{vampire.origin}</p>
+          {vampire.chronology && (
+            <p className="field-hint">Chronicle began: {vampire.chronology}</p>
+          )}
         </div>
         <div className="seal" aria-hidden="true">
           {vampire.name.charAt(0)}
@@ -131,7 +142,7 @@ export function CharacterRecord({
         <Panel
           title="What remains of you"
           eyebrow="Memories"
-          aside={<span className="small muted">{vampire.chronology}</span>}
+          aside={<RecordActions collection="memories" vampireId={vampireId} />}
         >
           <div
             className="shelf-nav"
@@ -202,7 +213,13 @@ export function CharacterRecord({
       {section === "traits" && (
         <>
           <div className="traits-grid">
-            <Panel title="What you have become" eyebrow="Skills">
+            <Panel
+              title="What you have become"
+              eyebrow="Skills"
+              aside={
+                <RecordActions collection="skills" vampireId={vampireId} />
+              }
+            >
               <ul className="trait-list">
                 {skills.map((skill) => (
                   <li
@@ -222,12 +239,21 @@ export function CharacterRecord({
                             : "Unchecked — available to use"}
                       </small>
                     </span>
+                    <RecordActions
+                      collection="skills"
+                      vampireId={vampireId}
+                      id={skill.id}
+                    />
                   </li>
                 ))}
               </ul>
               {!skills.length && <Empty>No Skills recorded.</Empty>}
             </Panel>
-            <Panel title="The signs you cannot erase" eyebrow="Marks">
+            <Panel
+              title="The signs you cannot erase"
+              eyebrow="Marks"
+              aside={<RecordActions collection="marks" vampireId={vampireId} />}
+            >
               <ul className="trait-list">
                 {marks.map((mark) => (
                   <li
@@ -242,13 +268,24 @@ export function CharacterRecord({
                           : mark.concealment || "No concealment recorded."}
                       </small>
                     </span>
+                    <RecordActions
+                      collection="marks"
+                      vampireId={vampireId}
+                      id={mark.id}
+                    />
                   </li>
                 ))}
               </ul>
               {!marks.length && <Empty>No Marks recorded.</Empty>}
             </Panel>
             {s.game.mode === "solo" && (
-              <Panel title="What you still possess" eyebrow="Resources">
+              <Panel
+                title="What you still possess"
+                eyebrow="Resources"
+                aside={
+                  <RecordActions collection="resources" vampireId={vampireId} />
+                }
+              >
                 <ul className="trait-list">
                   {resources.map((resource) => (
                     <li
@@ -267,6 +304,11 @@ export function CharacterRecord({
                                 : "Portable"}
                         </small>
                       </span>
+                      <RecordActions
+                        collection="resources"
+                        vampireId={vampireId}
+                        id={resource.id}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -275,7 +317,13 @@ export function CharacterRecord({
             )}
           </div>
           {s.game.mode === "solo" && (
-            <Panel title="The lives tangled with yours" eyebrow="Characters">
+            <Panel
+              title="The lives tangled with yours"
+              eyebrow="Characters"
+              aside={
+                <RecordActions collection="characters" vampireId={vampireId} />
+              }
+            >
               <div className="character-grid">
                 {s.characters.map((person) => (
                   <article key={person.id}>
@@ -289,6 +337,11 @@ export function CharacterRecord({
                           : person.status}
                       </Badge>
                     </div>
+                    <RecordActions
+                      collection="characters"
+                      vampireId={vampireId}
+                      id={person.id}
+                    />
                     <p>{person.description}</p>
                     {s.relationships
                       .filter(

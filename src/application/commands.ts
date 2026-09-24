@@ -11,6 +11,7 @@ import type { MemoryAction } from "../domain/engine/memories.ts";
 import { placementActions } from "../components/prompts/model.ts";
 import { Command, type GameCommand, type EffectInput } from "./contracts.ts";
 import { addVampire, type Runtime } from "./create.ts";
+import { editRecord } from "./records.ts";
 export interface Actor {
   userId: UUID | null;
   vampireId: UUID | null;
@@ -423,11 +424,16 @@ export function executeGame(
     snapshot();
   }
   switch (command.kind) {
+    case "saveRecord":
+    case "deleteRecord":
+      summary = editRecord(s, command, actor, r);
+      snapshot();
+      break;
     case "setTimeline": {
       if (!actor.owner)
         throw new Error("Only the owner can update the timeline.");
-      if (s.game.status === "ended")
-        throw new Error("This chronicle has ended.");
+      if (s.game.status !== "playing")
+        throw new Error("Start the chronicle before updating story time.");
       s.game.chronology = command.chronology;
       s.game.region = command.region;
       summary = `Moved the story to ${command.chronology}${command.region ? " · " + command.region : ""}.`;
@@ -435,6 +441,8 @@ export function executeGame(
       break;
     }
     case "writeJournal": {
+      if (s.game.status === "creation")
+        throw new Error("Start the chronicle before writing journal notes.");
       const v = vampire();
       s.journal.push({
         id: r.id(),
@@ -445,7 +453,7 @@ export function executeGame(
         visibility: s.game.mode !== "solo" ? "room" : "owner",
         body: command.body,
         createdAt: r.now(),
-        chronology: s.game.chronology || v.chronology,
+        chronology: s.game.chronology,
         region: s.game.region,
       });
       summary =
@@ -556,7 +564,7 @@ export function executeGame(
             .filter(Boolean)
             .join("\n\n"),
           createdAt: r.now(),
-          chronology: s.game.chronology || v.chronology,
+          chronology: s.game.chronology,
           region: s.game.region,
         });
       const definition = s.prompts.find(
