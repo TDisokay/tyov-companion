@@ -1,39 +1,39 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { accountKey, configured, supabase } from "./supabase";
+import { useEffect, useRef, useState } from "react";
+import { accountKey, supabase } from "./supabase";
 import { Button } from "../components/ui/primitives";
+import { Avatar } from "../components/ui/Avatar";
+import { useAccount } from "./AccountProvider";
 
 export function TopNav() {
   const path = usePathname();
-  const [signedIn, setSignedIn] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [expired, setExpired] = useState(false);
-  const [error, setError] = useState("");
+  const { signedIn, profile } = useAccount();
+  const dropdown = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [path]);
   useEffect(() => {
-    if (!configured()) return;
-    setSignedIn(localStorage.getItem(accountKey) === "1");
-    const expire = () => setExpired(true);
-    const signedOut = (event: StorageEvent) => {
-      if (event.key === accountKey && event.oldValue === "1" && !event.newValue)
-        window.location.assign("/login");
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!dropdown.current?.contains(event.target as Node)) setOpen(false);
     };
-    window.addEventListener("storage", signedOut);
-    window.addEventListener("tyov-session-expired", expire);
-    const { data } = supabase().auth.onAuthStateChange((_event, session) => {
-      if (session) {
-        localStorage.setItem(accountKey, "1");
-        setSignedIn(true);
-        setExpired(false);
-      } else if (localStorage.getItem(accountKey) === "1") setExpired(true);
-    });
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
     return () => {
-      data.subscription.unsubscribe();
-      window.removeEventListener("tyov-session-expired", expire);
-      window.removeEventListener("storage", signedOut);
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
     };
-  }, []);
+  }, [open]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   async function signOut() {
     setBusy(true);
     setError("");
@@ -71,24 +71,58 @@ export function TopNav() {
           >
             Multiplayer
           </Link>
-          {(!signedIn || expired) && (
+          {!signedIn && (
             <Link
               aria-current={path === "/login" ? "page" : undefined}
-              href={expired ? "/login?reauth=1" : "/login"}
-              target={expired ? "_blank" : undefined}
-              rel={expired ? "noopener" : undefined}
+              href="/login"
             >
-              {expired ? "Sign in again" : "Account"}
+              Account
             </Link>
           )}
           {signedIn && (
-            <Button
-              variant="primary"
-              disabled={busy}
-              onClick={() => void signOut()}
+            <div
+              className="account-menu"
+              ref={dropdown}
+              onBlur={(event) => {
+                if (
+                  !event.currentTarget.contains(
+                    event.relatedTarget as Node | null,
+                  )
+                )
+                  setOpen(false);
+              }}
             >
-              {busy ? "Signing out…" : "Sign out"}
-            </Button>
+              <button
+                type="button"
+                ref={trigger}
+                className="account-menu-trigger"
+                aria-label="Account options"
+                aria-expanded={open}
+                aria-controls="account-options"
+                onClick={() => setOpen(!open)}
+              >
+                <Avatar name={profile?.username} src={profile?.avatarUrl} />
+              </button>
+              {open && (
+                <div id="account-options" className="account-menu-panel">
+                  <strong>{profile?.username ?? "Your account"}</strong>
+                  <Link
+                    href="/account"
+                    aria-current={path === "/account" ? "page" : undefined}
+                    onClick={() => setOpen(false)}
+                  >
+                    Account
+                  </Link>
+                  <Button
+                    variant="primary"
+                    disabled={busy}
+                    onClick={() => void signOut()}
+                  >
+                    {busy ? "Signing out…" : "Sign out"}
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
         </div>
       </nav>

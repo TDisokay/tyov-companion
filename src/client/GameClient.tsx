@@ -1,7 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { GameSnapshot, NavigationRoll } from "../domain/types";
+import type {
+  GameSnapshot,
+  NavigationRoll,
+  PlayerProfile,
+  RoomPlayer,
+} from "../domain/types";
 import type { GameCommand, EffectInput } from "../application/contracts";
 import { Journal } from "./Journal";
 import { RecordEditorProvider } from "./RecordEditor";
@@ -10,6 +15,7 @@ import { CharacterRecord } from "../components/record/CharacterRecord";
 import { PromptPanel } from "../components/prompts/PromptPanel";
 import { emptyDraft, type ResolutionDraft } from "../components/prompts/model";
 import { ActivityFeed } from "../components/rooms/ActivityFeed";
+import { Avatar } from "../components/ui/Avatar";
 import { Button, Panel, ErrorNotice } from "../components/ui/primitives";
 import { IconButton } from "../components/ui/Dialog";
 import { CreationForm } from "./CreationForm";
@@ -28,7 +34,9 @@ type Page = "record" | "prompt" | "journal" | "room" | "shared" | "activity";
 interface RoomResponse {
   state: GameSnapshot;
   ownerId: string;
-  members: { userId: string; seat: number }[];
+  members: RoomPlayer[];
+  profiles: PlayerProfile[];
+  joinCode?: string;
 }
 export function GameClient({
   id,
@@ -72,7 +80,6 @@ export function GameClient({
   const [unread, setUnread] = useState(0);
   const seenRevision = useRef<bigint | null>(null);
   const [chronology, setChronology] = useState("");
-  const [region, setRegion] = useState("");
   const [editingTime, setEditingTime] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
   const cached = useRef<{ signature: string; body: unknown } | null>(null);
@@ -86,7 +93,12 @@ export function GameClient({
         ? previous
         : result.state,
     );
-    setMeta({ ownerId: result.ownerId, members: result.members });
+    setMeta({
+      ownerId: result.ownerId,
+      members: result.members,
+      profiles: result.profiles,
+    });
+    setCode(result.joinCode ?? "");
   }, []);
   const own = state?.vampires.find(
     (v) => mode === "solo" || v.playerId === userId,
@@ -97,10 +109,6 @@ export function GameClient({
     (r) => r.vampireId === own?.id && r.status === "reserved",
   );
   const draftKey = `${mode}:${id}:${userId ?? "local"}:${pending?.id ?? "none"}`;
-  useEffect(() => {
-    if (mode === "room")
-      setCode(sessionStorage.getItem(`tyov-invite:${id}`) ?? "");
-  }, [id, mode]);
   const refresh = useCallback((): Promise<void> => {
     if (lock.current) return Promise.resolve();
     if (refreshInFlight.current) return refreshInFlight.current;
@@ -305,7 +313,6 @@ export function GameClient({
         );
       } else {
         const result = await api(`/api/rooms/${id}`, cached.current.body);
-        if (result.joinCode) setCode(result.joinCode);
         if (command.kind === "leave") {
           window.location.assign("/rooms");
           return;
@@ -428,18 +435,24 @@ export function GameClient({
     )
     .slice(-20)
     .reverse()
-    .map((log) => ({
-      id: log.id,
-      actor:
-        state.vampires.find(
-          (v) => v.playerId === log.actorId || v.id === log.actorId,
-        )?.name ?? "Room",
-      description: String(log.payload.summary ?? log.kind),
-      timeLabel: new Date(log.createdAt).toLocaleString(),
-      ...(log.payload.roll
-        ? { roll: log.payload.roll as unknown as NavigationRoll }
-        : {}),
-    }));
+    .map((log) => {
+      const vampire = state.vampires.find(
+        (v) => v.playerId === log.actorId || v.id === log.actorId,
+      );
+      const profile = meta?.profiles?.find(
+        (p) => p.id === log.actorId || p.id === vampire?.playerId,
+      );
+      return {
+        id: log.id,
+        actor: profile?.username ?? vampire?.name ?? "Room",
+        avatarUrl: profile?.avatarUrl,
+        description: String(log.payload.summary ?? log.kind),
+        timeLabel: new Date(log.createdAt).toLocaleString(),
+        ...(log.payload.roll
+          ? { roll: log.payload.roll as unknown as NavigationRoll }
+          : {}),
+      };
+    });
   return (
     <RecordEditorProvider
       snapshot={state}
@@ -484,7 +497,6 @@ export function GameClient({
           <div>
             <p className="eyebrow">In-world time</p>
             <strong>{state.game.chronology || "Date not set"}</strong>
-            {state.game.region && <span> · {state.game.region}</span>}
           </div>
           {(mode === "solo" || meta?.ownerId === userId) &&
             state.game.status === "playing" && (
@@ -493,7 +505,6 @@ export function GameClient({
                 variant="primary"
                 onClick={() => {
                   setChronology(state.game.chronology);
-                  setRegion(state.game.region);
                   setEditingTime(!editingTime);
                 }}
               >
@@ -505,7 +516,7 @@ export function GameClient({
               className="timeline-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                void send({ kind: "setTimeline", chronology, region })
+                void send({ kind: "setTimeline", chronology, region: "" })
                   .then(() => setEditingTime(false))
                   .catch(() => {});
               }}
@@ -518,15 +529,6 @@ export function GameClient({
                   placeholder="e.g. Winter, 1450 — twenty years later"
                   value={chronology}
                   onChange={(e) => setChronology(e.target.value)}
-                />
-              </label>
-              <label>
-                Current place
-                <input
-                  maxLength={200}
-                  value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                  placeholder="e.g. Venice"
                 />
               </label>
               <Button type="submit" disabled={saving || !chronology.trim()}>
@@ -568,14 +570,10 @@ export function GameClient({
         </aside>
         {expired ? (
           <p role="status" className="note">
-            Your session expired. Your record and drafts are still here.{" "}
-            <Link href="/login?reauth=1" target="_blank" rel="noopener">
-              Sign in again
-            </Link>{" "}
-            to continue, or use Sign out.
+            Your session expired. Your record and drafts are still here.
           </p>
         ) : (
-          error && <ErrorNotice message={error} />
+          mode === "solo" && error && <ErrorNotice message={error} />
         )}
         {state.game.status === "creation" && mode === "room" && (
           <p className="note">
@@ -720,20 +718,37 @@ export function GameClient({
                       <ul className="member-list">
                         {meta.members.map((m) => (
                           <li key={m.userId}>
-                            {state.vampires.find((v) => v.playerId === m.userId)
-                              ?.name ?? "Creating a vampire"}
-                            {m.userId === userId ? " (you)" : ""}
-                            {m.userId === meta.ownerId ? " · Owner" : ""}
+                            <Avatar
+                              name={m.profile?.username}
+                              src={m.profile?.avatarUrl}
+                            />
+                            <div>
+                              <strong>
+                                {m.profile?.username ?? "Player"}
+                                {m.userId === userId ? " (you)" : ""}
+                                {m.userId === meta.ownerId ? " · Owner" : ""}
+                              </strong>
+                              {m.profile?.pronouns && (
+                                <small>{m.profile.pronouns}</small>
+                              )}
+                              <small>
+                                {state.vampires.find(
+                                  (v) => v.playerId === m.userId,
+                                )?.name ?? "Creating a vampire"}
+                              </small>
+                            </div>
                           </li>
                         ))}
                       </ul>
-                      {code && (
-                        <p className="note">
-                          Invitation code: <strong>{code}</strong>
-                          <br />
-                          Expires in seven days. Share it with your group.
-                        </p>
-                      )}
+                      {code &&
+                        meta.ownerId === userId &&
+                        state.game.status === "creation" && (
+                          <p className="note">
+                            Invitation code: <strong>{code}</strong>
+                            <br />
+                            Expires in seven days. Share it with your group.
+                          </p>
+                        )}
                       {state.game.status === "creation" &&
                         meta.members.length < 2 && (
                           <p className="note">
@@ -766,7 +781,7 @@ export function GameClient({
                                 disabled={saving}
                                 onClick={() => act({ kind: "rotateInvite" })}
                               >
-                                Rotate invitation
+                                Refresh invite
                               </Button>
                             </>
                           )}
@@ -789,7 +804,7 @@ export function GameClient({
                         </div>
                       ) : (
                         <Button
-                          variant="quiet"
+                          variant="primary"
                           disabled={saving}
                           onClick={() => {
                             if (

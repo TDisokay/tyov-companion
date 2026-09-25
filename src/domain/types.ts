@@ -11,8 +11,20 @@ export type GameStatus = "creation" | "playing" | "ended";
 export type TraitKind = "memory" | "skill" | "resource" | "character" | "mark";
 export interface Profile {
   id: UUID;
-  displayName: string;
+  username: string;
+  avatarUrl: string;
+  pronouns: string;
+  bio: string;
   createdAt: ISODate;
+}
+export type PlayerProfile = Pick<
+  Profile,
+  "id" | "username" | "avatarUrl" | "pronouns"
+>;
+export interface RoomPlayer {
+  userId: UUID;
+  seat: number;
+  profile: PlayerProfile;
 }
 export interface Rules {
   source: "TYOV-1.04";

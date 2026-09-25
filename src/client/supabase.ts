@@ -1,6 +1,7 @@
 "use client";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 let client: SupabaseClient | undefined;
+const pendingReads = new Map<string, Promise<unknown>>();
 export const accountKey = "tyov-account-present";
 export function sessionExpired() {
   window.dispatchEvent(new Event("tyov-session-expired"));
@@ -22,7 +23,7 @@ export function supabase() {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
   ));
 }
-export async function api(path: string, body?: unknown) {
+async function request(path: string, body?: unknown) {
   const {
     data: { session },
   } = await supabase().auth.getSession();
@@ -46,4 +47,17 @@ export async function api(path: string, body?: unknown) {
     throw new Error(`${result.error || "Request failed."}${reference}`);
   }
   return result;
+}
+export function api(path: string, body?: unknown) {
+  if (body !== undefined) return request(path, body);
+  const pending = pendingReads.get(path);
+  if (pending) return pending;
+  const next = request(path);
+  pendingReads.set(path, next);
+  void next
+    .finally(() => {
+      if (pendingReads.get(path) === next) pendingReads.delete(path);
+    })
+    .catch(() => {});
+  return next;
 }

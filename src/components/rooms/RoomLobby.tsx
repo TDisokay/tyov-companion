@@ -2,12 +2,13 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Badge, Button, Empty, ErrorNotice, Panel } from "../ui/primitives";
 import type { GameSnapshot } from "../../domain/types";
+import { Avatar } from "../ui/Avatar";
 export interface RoomSummary {
   title: string;
   mode: "epistolary" | "live";
   isOwner: boolean;
   joinCode: string | null;
-  members: { id: string; name: string; status: string }[];
+  members: { id: string; name: string; avatarUrl?: string; status: string }[];
 }
 export interface RoomLobbyProps {
   room: RoomSummary | null;
@@ -17,6 +18,7 @@ export interface RoomLobbyProps {
   onJoin: (code: string) => Promise<void>;
   onLeave: () => Promise<void>;
   simulated?: boolean;
+  headerNotice?: ReactNode;
   settings?: ReactNode;
 }
 export function RoomLobby({
@@ -27,6 +29,7 @@ export function RoomLobby({
   onJoin,
   onLeave,
   simulated = false,
+  headerNotice,
   settings,
 }: RoomLobbyProps) {
   const id = useId();
@@ -57,9 +60,7 @@ export function RoomLobby({
       <header>
         <p className="eyebrow">Company through the centuries</p>
         <h1>Multiplayer</h1>
-        <p className="lede">
-          Share a world, its people, and the things you leave behind.
-        </p>
+        {headerNotice}
       </header>
       {simulated && (
         <p className="note">
@@ -219,9 +220,7 @@ export function RoomLobby({
             <ul className="member-list">
               {room.members.map((member, index) => (
                 <li key={member.id}>
-                  <span className="avatar" aria-hidden="true">
-                    {member.name.slice(0, 1)}
-                  </span>
+                  <Avatar name={member.name} src={member.avatarUrl} />
                   <div>
                     <strong>{member.name}</strong>
                     <small>{member.status}</small>

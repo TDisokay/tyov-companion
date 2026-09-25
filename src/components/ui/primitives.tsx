@@ -31,7 +31,7 @@ export function Panel({
   aside,
   className = "",
 }: {
-  title: string;
+  title?: string;
   eyebrow?: string;
   children: ReactNode;
   aside?: ReactNode;

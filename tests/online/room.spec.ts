@@ -100,9 +100,11 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(
       page.getByRole("heading", { name: "Mara Voss", exact: true }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Account options" }).click();
     await expect(
       page.getByRole("button", { name: "Sign out", exact: true }),
     ).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByText("Elena Bellini", { exact: true })).toHaveCount(
       0,
     );
@@ -156,6 +158,7 @@ for (const width of [320, 390, 768, 1440]) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    await page.getByRole("button", { name: "Account options" }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(

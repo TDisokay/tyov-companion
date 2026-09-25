@@ -19,11 +19,11 @@ export function Home() {
         A life of your own
       </p>
       <h1>Solo</h1>
-      <p className="lede">
-        Live through the centuries. Write what happened. Choose what you can
-        bear to forget.
-      </p>
       {error && <ErrorNotice message={error} />}
+      <p className="note">
+        Solo games stay in this browser. Export a save regularly; clearing
+        browser data removes local games. Imports create a separate copy.
+      </p>
       <div className="game-nav">
         <Button
           disabled={busy}
@@ -60,10 +60,6 @@ export function Home() {
           />
         </label>
       </div>
-      <p className="note">
-        Solo games stay in this browser. Export a save regularly; clearing
-        browser data removes local games. Imports create a separate copy.
-      </p>
       <Panel title="Your chronicles">
         {!games.length && <p>No solo records yet.</p>}
         <ul className="trait-list">

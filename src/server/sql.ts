@@ -21,12 +21,23 @@ export function database() {
       "Multiplayer database is not configured.",
     );
   return (client ??= postgres(url, {
-    max: 1,
+    // Account and room data are requested together when a signed-in page
+    // opens. A small pool lets those independent reads proceed concurrently.
+    max: 3,
     prepare: false,
     ssl: sslMode(),
     connect_timeout: 10,
     idle_timeout: 20,
   }));
+}
+export async function connection<T>(
+  work: (db: Queryable) => Promise<T>,
+): Promise<T> {
+  const sql = database();
+  return work({
+    query: async (text, values = []) =>
+      (await sql.unsafe(text, values as never[])) as unknown as Row[],
+  });
 }
 export async function transaction<T>(
   work: (db: Queryable) => Promise<T>,

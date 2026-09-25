@@ -43,13 +43,15 @@ export function RoomsHome() {
       ) : (
         <>
           {error && <ErrorNotice message={error} />}
-          {!authenticated && (
-            <p className="note">
-              <Link href="/login?reauth=1">Sign in</Link> to create or join a
-              room.
-            </p>
-          )}
           <RoomLobby
+            headerNotice={
+              !authenticated && (
+                <p className="note">
+                  <Link href="/login?reauth=1">Sign in</Link> to create or join
+                  a room.
+                </p>
+              )
+            }
             settings={
               <div className="game-nav">
                 <label className="checkbox-label">
@@ -94,10 +96,6 @@ export function RoomsHome() {
                 allowTheft: theft,
                 diceCount: fast ? 2 : 1,
               });
-              sessionStorage.setItem(
-                `tyov-invite:${result.id}`,
-                result.joinCode,
-              );
               window.location.assign(`/rooms/${result.id}`);
             }}
             onJoin={async (code) => {
