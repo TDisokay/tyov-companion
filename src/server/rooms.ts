@@ -6,18 +6,20 @@ import {
   randomInt,
   randomUUID,
 } from "node:crypto";
-import type { User } from "@supabase/supabase-js";
 import { Envelope, NewRoom, JoinRoom } from "../application/contracts.ts";
 import { executeGame, type Actor } from "../application/commands.ts";
 import { emptyGame } from "../application/create.ts";
-import { transaction, type Queryable } from "./sql.ts";
+import type { GameSnapshot } from "../domain/types.ts";
+import { connection, transaction, type Queryable, type Row } from "./sql.ts";
 import { loadSnapshot, persistDelta, type RoomView } from "./persistence.ts";
 import { HttpError } from "./http.ts";
+import { ensureProfile, playerProfile } from "./profiles.ts";
 const runtime = {
   id: randomUUID,
   now: () => new Date().toISOString(),
   integer: (min: number, max: number) => randomInt(min, max + 1),
 };
+type AuthenticatedUser = { id: string };
 const digest = (x: unknown) =>
   createHash("sha256").update(JSON.stringify(x)).digest("hex");
 function secret() {
@@ -38,12 +40,6 @@ function codeDigest(code: string) {
   return createHmac("sha256", secret())
     .update(code.trim().toUpperCase())
     .digest("hex");
-}
-async function profile(db: Queryable, user: User) {
-  await db.query(
-    "insert into public.profiles(id,display_name) values($1,$2) on conflict(id) do nothing",
-    [user.id, "Player"],
-  );
 }
 async function membership(db: Queryable, id: string, user: string) {
   const rows = await db.query(
@@ -74,15 +70,30 @@ async function bump(
 async function issue(db: Queryable, room: string, nonce: string) {
   const code = invitation(room, nonce);
   await db.query(
-    `insert into private.room_invites(room_id,code_digest,expires_at,use_limit,uses) values($1,$2,now()+interval '7 days',11,0) on conflict(room_id) do update set code_digest=excluded.code_digest,expires_at=excluded.expires_at,revoked_at=null,uses=0,use_limit=11`,
-    [room, codeDigest(code)],
+    `insert into private.room_invites(room_id,code_digest,code_nonce,expires_at,use_limit,uses) values($1,$2,$3,now()+interval '7 days',11,0) on conflict(room_id) do update set code_digest=excluded.code_digest,code_nonce=excluded.code_nonce,expires_at=excluded.expires_at,revoked_at=null,uses=0,use_limit=11`,
+    [room, codeDigest(code), nonce],
   );
   return code;
 }
-export async function createRoom(user: User, raw: unknown, run = transaction) {
+async function activeInvitation(db: Queryable, room: string) {
+  const rows = await db.query(
+    "select code_nonce from private.room_invites where room_id=$1 and revoked_at is null and expires_at>now() and uses<use_limit for update",
+    [room],
+  );
+  if (!rows[0]) return undefined;
+  const nonce = rows[0].code_nonce;
+  if (nonce) return invitation(room, String(nonce));
+  // Legacy rows predate nonce storage. Rotate once so they become recoverable.
+  return issue(db, room, randomUUID());
+}
+export async function createRoom(
+  user: AuthenticatedUser,
+  raw: unknown,
+  run = transaction,
+) {
   const data = NewRoom.parse(raw);
   return run(async (db) => {
-    await profile(db, user);
+    await ensureProfile(db, user.id);
     await db.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [
       user.id,
     ]);
@@ -116,10 +127,14 @@ export async function createRoom(user: User, raw: unknown, run = transaction) {
     return { id, joinCode };
   });
 }
-export async function joinRoom(user: User, raw: unknown, run = transaction) {
+export async function joinRoom(
+  user: AuthenticatedUser,
+  raw: unknown,
+  run = transaction,
+) {
   const data = JoinRoom.parse(raw);
   return run(async (db) => {
-    await profile(db, user);
+    await ensureProfile(db, user.id);
     const hash = codeDigest(data.code);
     const found = await db.query(
       "select room_id from private.room_invites where code_digest=$1",
@@ -162,7 +177,7 @@ export async function joinRoom(user: User, raw: unknown, run = transaction) {
     return { id };
   });
 }
-export async function listRooms(user: string, run = transaction) {
+export async function listRooms(user: string, run = connection) {
   return run((db) => listRoomsQuery(db, user));
 }
 export async function listRoomsQuery(db: Queryable, user: string) {
@@ -171,42 +186,79 @@ export async function listRoomsQuery(db: Queryable, user: string) {
     [user],
   );
 }
+async function roomRoster(db: Queryable, id: string) {
+  return db.query(
+    `select r.owner_id,r.status,m.user_id,m.seat,m.active,
+      p.id,p.display_name,p.avatar_url,p.pronouns,
+      i.room_id as invite_room_id,i.code_nonce as invite_nonce
+     from public.rooms r
+     join public.room_members m on m.room_id=r.id
+     join public.profiles p on p.id=m.user_id
+     left join private.room_invites i on i.room_id=r.id
+       and i.revoked_at is null
+       and i.expires_at>now()
+       and (i.use_limit is null or i.uses<i.use_limit)
+     where r.id=$1 order by m.seat`,
+    [id],
+  );
+}
 async function roomView(
   db: Queryable,
   id: string,
   user: string,
   view: RoomView = "full",
+  roster?: Row[],
+  snapshot?: GameSnapshot,
 ) {
-  const state = await loadSnapshot(db, id, view);
+  const rows = roster ?? (await roomRoster(db, id));
+  const state = snapshot ?? (await loadSnapshot(db, id, view));
   state.journal = state.journal.map((j) => ({ ...j, visibility: "room" }));
-  const rows = await db.query(
-    "select r.owner_id,m.user_id,m.seat from public.rooms r join public.room_members m on m.room_id=r.id where r.id=$1 and m.active order by m.seat",
-    [id],
-  );
+  const ownerId = String(rows[0]!.owner_id);
+  let joinCode: string | undefined;
+  if (
+    user === ownerId &&
+    state.game.status === "creation" &&
+    rows[0]!.invite_room_id
+  ) {
+    joinCode = rows[0]!.invite_nonce
+      ? invitation(id, String(rows[0]!.invite_nonce))
+      : await activeInvitation(db, id);
+  }
   return {
     state,
-    ownerId: String(rows[0]!.owner_id),
-    members: rows.map((m) => ({
-      userId: String(m.user_id),
-      seat: Number(m.seat),
-    })),
+    ownerId,
+    profiles: rows.map(playerProfile),
+    members: rows
+      .filter((m) => m.active)
+      .map((m) => ({
+        userId: String(m.user_id),
+        seat: Number(m.seat),
+        profile: playerProfile(m),
+      })),
+    ...(joinCode ? { joinCode } : {}),
   };
 }
 export async function readRoom(
   id: string,
   user: string,
-  run = transaction,
+  run = connection,
   view: RoomView = "full",
 ) {
   return run(async (db) => {
-    await db.query("select id from public.rooms where id=$1 for share", [id]);
-    await membership(db, id, user);
-    return roomView(db, id, user, view);
+    const [roster, state] = await Promise.all([
+      roomRoster(db, id),
+      loadSnapshot(db, id, view),
+    ]);
+    if (
+      !roster.some((member) => member.active && String(member.user_id) === user)
+    )
+      throw new HttpError(403, "You do not have access to this room.");
+    return roomView(db, id, user, view, roster, state);
   });
 }
 export async function roomCommand(
   id: string,
-  user: User,
+  user: AuthenticatedUser,
   raw: unknown,
   run = transaction,
   view: RoomView = "full",

@@ -25,6 +25,18 @@ async function expectActionsAtBottomRight(card: Locator) {
 }
 
 async function session(page: import("@playwright/test").Page) {
+  await page.route("**/api/account", (route) =>
+    route.fulfill({
+      json: {
+        id: owner,
+        username: "Night scribe",
+        avatarUrl: "",
+        pronouns: "",
+        bio: "",
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    }),
+  );
   await page.addInitScript(
     ({ owner }) => {
       if (localStorage.getItem("skip-test-session")) return;
@@ -73,9 +85,36 @@ test("multiplayer updates without changing tabs, rejects missing letters and ign
   const view = () => ({
     state: structuredClone(state),
     ownerId: owner,
+    profiles: [
+      {
+        id: owner,
+        username: "Night scribe",
+        avatarUrl: "",
+        pronouns: "they/them",
+      },
+      { id: guest, username: "Moon reader", avatarUrl: "", pronouns: "" },
+    ],
     members: [
-      { userId: owner, seat: 0 },
-      { userId: guest, seat: 1 },
+      {
+        userId: owner,
+        seat: 0,
+        profile: {
+          id: owner,
+          username: "Night scribe",
+          avatarUrl: "",
+          pronouns: "they/them",
+        },
+      },
+      {
+        userId: guest,
+        seat: 1,
+        profile: {
+          id: guest,
+          username: "Moon reader",
+          avatarUrl: "",
+          pronouns: "",
+        },
+      },
     ],
   });
   let reads = 0;
@@ -103,9 +142,22 @@ test("multiplayer updates without changing tabs, rejects missing letters and ign
   await expect(
     page.getByRole("link", { name: "Account", exact: true }),
   ).toHaveCount(0);
+  await page.getByRole("button", { name: "Account options" }).click();
+  await expect(
+    page.getByRole("link", { name: "Account", exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Sign out", exact: true }),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Room", exact: true }).click();
+  await expect(page.locator(".member-list")).toContainText(
+    "Night scribe (you)",
+  );
+  await expect(page.locator(".member-list")).toContainText("Moon reader");
+  await expect(page.locator(".member-list")).not.toContainText(
+    "test@example.com",
+  );
   await expect(
     page.getByRole("group", { name: "Chronicle panels" }).getByRole("button"),
   ).toHaveText(["Prompt", "Record", "Shared", "Journal", "Activity", "Room"]);
@@ -114,6 +166,7 @@ test("multiplayer updates without changing tabs, rejects missing letters and ign
     page.getByRole("button", { name: "Find next prompt" }),
   ).toBeVisible();
   const initialReads = reads;
+  expect(initialReads).toBe(1);
   holdRead = true;
   await page.getByRole("button", { name: "Reload record" }).click();
   await expect.poll(() => reads).toBe(initialReads + 1);
@@ -192,11 +245,21 @@ test("single-player start is disabled; room cards, settings and account fit phon
       ],
     }),
   );
-  await page.route("**/api/rooms/*", (route) =>
-    route.fulfill({
-      json: { state, ownerId: owner, members: [{ userId: owner, seat: 0 }] },
-    }),
-  );
+  let failRoomRead = false;
+  let roomReads = 0;
+  await page.route("**/api/rooms/*", (route) => {
+    roomReads += 1;
+    if (failRoomRead) return route.abort("failed");
+    return route.fulfill({
+      json: {
+        state,
+        ownerId: owner,
+        joinCode: "ABCDEF0123456789ABCD",
+        profiles: [],
+        members: [{ userId: owner, seat: 0 }],
+      },
+    });
+  });
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/rooms");
@@ -204,7 +267,7 @@ test("single-player start is disabled; room cards, settings and account fit phon
       page.getByRole("link", { name: /Letters from the long night/ }),
     ).toBeVisible();
     const heading = await page
-      .getByRole("heading", { name: "The correspondence room." })
+      .getByRole("heading", { name: "Multiplayer", exact: true })
       .boundingBox();
     const setting = await page
       .getByLabel("Enable optional Resource theft")
@@ -222,7 +285,39 @@ test("single-player start is disabled; room cards, settings and account fit phon
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/rooms/${state.game.id}`);
+  const campaignHeading = await page
+    .getByRole("heading", { name: state.game.title, exact: true })
+    .boundingBox();
+  const campaignActions = await page
+    .getByRole("button", { name: "Export journal" })
+    .locator("..")
+    .boundingBox();
+  expect(campaignActions!.x).toBeGreaterThan(
+    campaignHeading!.x + campaignHeading!.width,
+  );
+  expect(
+    Math.abs(
+      campaignActions!.y +
+        campaignActions!.height / 2 -
+        (campaignHeading!.y + campaignHeading!.height / 2),
+    ),
+  ).toBeLessThan(8);
+  failRoomRead = true;
+  const readsBeforeFailure = roomReads;
+  await page.getByRole("button", { name: "Reload record" }).click();
+  await expect.poll(() => roomReads).toBe(readsBeforeFailure + 1);
+  await expect(page.locator(".error-notice")).toHaveCount(0);
+  failRoomRead = false;
   await page.getByRole("button", { name: "Room", exact: true }).click();
+  await expect(page.getByText(/Invitation code:/)).toContainText(
+    "ABCDEF0123456789ABCD",
+  );
+  await page.goto("/rooms");
+  await page.getByRole("link", { name: /Letters from the long night/ }).click();
+  await page.getByRole("button", { name: "Room", exact: true }).click();
+  await expect(page.getByText(/Invitation code:/)).toContainText(
+    "ABCDEF0123456789ABCD",
+  );
   await expect(
     page.getByRole("button", { name: "Start chronicle" }),
   ).toBeDisabled();
@@ -235,6 +330,15 @@ test("single-player start is disabled; room cards, settings and account fit phon
   });
   await page.goto("/login");
   await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
+  const signInButton = await page
+    .getByRole("button", { name: "Sign in", exact: true })
+    .boundingBox();
+  const createAccountButton = await page
+    .getByRole("button", { name: "Create an account", exact: true })
+    .boundingBox();
+  expect(
+    createAccountButton!.y - (signInButton!.y + signInButton!.height),
+  ).toBe(10);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -292,8 +396,8 @@ test("record dialogs, journal search and detail, timeline, and expired sessions"
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/rooms/${state.game.id}`);
   await page.getByRole("button", { name: "Update story time" }).click();
+  await expect(page.getByLabel("Current place")).toHaveCount(0);
   await page.getByLabel("Current date or era").fill("1500");
-  await page.getByLabel("Current place").fill("Rome");
   await page.getByRole("button", { name: "Save story time" }).click();
   await expect(page.getByLabel("Story timeline")).toContainText("1500");
   await expect(page.getByText("Chronicle began: Venice, 1428")).toBeVisible();
@@ -446,12 +550,17 @@ test("record dialogs, journal search and detail, timeline, and expired sessions"
   await expect(
     page.getByText(/Your session expired. Your record and drafts/),
   ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Sign in again", exact: true }),
+  ).toHaveCount(0);
   await expect(page.locator(".journal-body")).toHaveText(
     "Dear Ada, a corrected account.",
   );
+  await page.getByRole("button", { name: "Account options" }).click();
   await expect(
     page.getByRole("button", { name: "Sign out", exact: true }),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(
     page.getByRole("button", { name: "Edit account", exact: true }),
   ).toHaveCount(0);
@@ -463,6 +572,7 @@ test("record dialogs, journal search and detail, timeline, and expired sessions"
     route.fulfill({ status: 204 }),
   );
   await page.evaluate(() => localStorage.setItem("skip-test-session", "1"));
+  await page.getByRole("button", { name: "Account options" }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(
@@ -536,6 +646,11 @@ test("signed-out multiplayer page has a sign-in hint without an error banner", a
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator("header .note").filter({
+      hasText: "Sign in to create or join a room.",
+    }),
   ).toBeVisible();
   const create = page.getByRole("group", { name: "Create room", exact: true });
   await expect(

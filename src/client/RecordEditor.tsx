@@ -363,7 +363,7 @@ function Editor({
               <p className="field-hint">
                 {t.id
                   ? "The original story date and author are preserved."
-                  : `Story date: ${s.game.chronology || "Not set"}${s.game.region ? " · " + s.game.region : ""}`}
+                  : `Story date: ${s.game.chronology || "Not set"}`}
               </p>
             )}
           </fieldset>

@@ -3,9 +3,10 @@ import { createClient } from "@supabase/supabase-js";
 import { ZodError } from "zod";
 import {
   DatabaseConfigurationError,
-  transaction,
+  connection,
   type Queryable,
 } from "./sql.ts";
+let authClient: ReturnType<typeof createClient> | undefined;
 export class HttpError extends Error {
   constructor(
     public status: number,
@@ -24,12 +25,14 @@ export async function identity(req: Request) {
       503,
       "Multiplayer is not configured. Solo mode remains available.",
     );
-  const { data, error } = await createClient(url, key, {
+  authClient ??= createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
-  }).auth.getUser(token);
-  if (error || !data.user)
+  });
+  const { data, error } = await authClient.auth.getClaims(token);
+  const id = data?.claims.sub;
+  if (error || typeof id !== "string")
     throw new HttpError(401, "Your session has expired. Sign in again.");
-  return data.user;
+  return { id };
 }
 export async function body(req: Request) {
   if (!req.headers.get("content-type")?.includes("application/json"))
@@ -63,7 +66,7 @@ export async function rate(db: Queryable, key: string, max: number) {
     throw new HttpError(429, "Too many requests. Wait a minute and retry.");
 }
 export async function limit(key: string, max: number) {
-  await transaction((db) => rate(db, key, max));
+  await connection((db) => rate(db, key, max));
 }
 export async function handle(work: () => Promise<unknown>) {
   try {

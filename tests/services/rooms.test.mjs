@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { readProfile, updateProfile } from "../../dist/server/profiles.js";
 import {
   createRoom,
   joinRoom,
@@ -33,8 +34,12 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
   const db = new PGlite();
   process.env.ROOM_CODE_SECRET =
     "test-secret-for-integration-only-not-for-production";
+  let queryCount = 0;
   const q = {
-    query: async (sql, values = []) => (await db.query(sql, values)).rows,
+    query: async (sql, values = []) => {
+      queryCount += 1;
+      return (await db.query(sql, values)).rows;
+    },
   };
   const run = async (work) => {
     await db.exec("begin");
@@ -57,6 +62,8 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
       "0003_runtime.sql",
       "0004_timeline_public_journal.sql",
       "0005_record_editing.sql",
+      "20260925080653_account_profiles.sql",
+      "20260925085916_persist_room_invitation.sql",
     ])
       await db.exec(
         await readFile(
@@ -87,6 +94,12 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
       },
     ]);
     assert.deepEqual(await createRoom(owner, input, run), room);
+    const beforeRoomRead = queryCount;
+    assert.equal(
+      (await readRoom(room.id, owner.id, run)).joinCode,
+      room.joinCode,
+    );
+    assert.equal(queryCount - beforeRoomRead, 2);
     await assert.rejects(
       createRoom(owner, { ...input, title: "Different" }, run),
       /identifier/,
@@ -96,6 +109,57 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
       /invalid/,
     );
     await joinRoom(guest, { code: room.joinCode }, run);
+    assert.equal((await readRoom(room.id, guest.id, run)).joinCode, undefined);
+    const beforeProfileRead = queryCount;
+    const initialProfile = await readProfile(owner.id, run);
+    assert.equal(queryCount - beforeProfileRead, 1);
+    assert.equal(initialProfile.username, "Player");
+    const editedProfile = {
+      username: "Night scribe",
+      avatarUrl: "data:image/png;base64,iVBORw0KGgo=",
+      pronouns: "they/them",
+      bio: "Private profile notes",
+    };
+    await updateProfile(owner.id, editedProfile, run);
+    assert.deepEqual(await readProfile(owner.id, run), {
+      ...initialProfile,
+      ...editedProfile,
+    });
+    assert.equal((await readProfile(guest.id, run)).username, "Player");
+    for (const invalid of [
+      { username: "x" },
+      { username: "a".repeat(41) },
+      { username: "email@example.com" },
+      { bio: "a".repeat(501) },
+      { avatarUrl: "https://example.com/tracker.png" },
+      { avatarUrl: "data:image/svg+xml;base64,PHN2Zz4=" },
+      { id: guest.id },
+    ])
+      await assert.rejects(
+        updateProfile(owner.id, { ...editedProfile, ...invalid }, run),
+      );
+    const roster = await readRoom(room.id, guest.id, run);
+    assert.equal(roster.members[0].profile.username, editedProfile.username);
+    assert.equal(roster.members[0].profile.avatarUrl, editedProfile.avatarUrl);
+    assert.ok(roster.profiles.every((p) => !("bio" in p) && !("email" in p)));
+    // The Data API still restricts profiles to their owners and disallows writes.
+    await db.exec("reset role; set role authenticated");
+    await q.query("select set_config('request.jwt.claim.sub',$1,false)", [
+      guest.id,
+    ]);
+    assert.equal(
+      (await q.query("select * from public.profiles where id=$1", [owner.id]))
+        .length,
+      0,
+    );
+    await assert.rejects(
+      q.query(
+        "update public.profiles set display_name='Imposter' where id=$1",
+        [owner.id],
+      ),
+      /permission denied/,
+    );
+    await db.exec("reset role; set role tyov_runtime");
     await assert.rejects(readRoom(room.id, outsider.id, run), /access/);
     const command = async (user, cmd) => {
       const { state } = await readRoom(room.id, user.id, run);
@@ -353,6 +417,9 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
       id: permanent.id,
     });
     await command(guest, { kind: "leave" });
+    const afterLeave = await readRoom(room.id, owner.id, run);
+    assert.ok(!afterLeave.members.some((member) => member.userId === guest.id));
+    assert.ok(afterLeave.profiles.some((profile) => profile.id === guest.id));
     await assert.rejects(readRoom(room.id, guest.id, run), /access/);
     assert.equal(
       (await readRoom(room.id, owner.id, run)).state.liveTurn.vampireId,

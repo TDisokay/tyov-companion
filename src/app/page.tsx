@@ -3,12 +3,14 @@ import { MultiplayerLink } from "../client/MultiplayerLink";
 export default function HomePage() {
   return (
     <main className="home landing-page">
-      <header className="landing-intro">
-        <p className="eyebrow">
-          Thousand Year Old Vampire · an unofficial companion
-        </p>
-        <h1>A record of what remains.</h1>
-      </header>
+      <p className="eyebrow">
+        Thousand Year Old Vampire · an unofficial companion
+      </p>
+      <h1>A record of what remains.</h1>
+      <p className="note">
+        Use your copy of Thousand Year Old Vampire for the prompts. This
+        companion keeps your record, it does not include the book’s prompt text.
+      </p>
       <div className="mode-grid">
         <section className="panel mode-card">
           <p className="eyebrow">A life of your own</p>
@@ -35,10 +37,6 @@ export default function HomePage() {
           <p className="field-hint">Create an account or Sign in to begin.</p>
         </section>
       </div>
-      <p className="note">
-        Use your copy of Thousand Year Old Vampire for the prompts. This
-        companion keeps your record, it does not include the book’s prompt text.
-      </p>
     </main>
   );
 }
