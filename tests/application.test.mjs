@@ -6,6 +6,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 import { emptyGame, addVampire } from "../dist/application/create.js";
 import { executeGame } from "../dist/application/commands.js";
+import { previewResolutionEffects } from "../dist/application/preview.js";
+import { isChronicleActivity } from "../dist/application/activity.js";
 import { Effect } from "../dist/application/contracts.js";
 import { loadSnapshot, persistDelta } from "../dist/server/persistence.js";
 import {
@@ -116,6 +118,64 @@ test("local command retries, conflicts, reload, archive import and atomic failur
   assert.equal(copy.experiences.length, 6);
   parseArchive(archive(copy));
 });
+test("effect previews keep valid stages and leave the original record untouched", () => {
+  const state = ready();
+  const original = structuredClone(state);
+  const slotId = randomUUID();
+  const preview = previewResolutionEffects(state, {
+    resolutionId: state.resolutions[0].id,
+    draft: emptyDraft(),
+    effects: [
+      Effect.parse({ kind: "addSlot", id: slotId }),
+      Effect.parse({ kind: "loseSkill", targetId: randomUUID() }),
+    ],
+    actor: actor(state),
+  });
+  assert.equal(preview.effectStages.length, 2);
+  assert.equal(preview.effectStages[0], state);
+  assert.equal(preview.placementState.slots.at(-1).id, slotId);
+  assert.equal(preview.placementState.resolutions[0].status, "reserved");
+  assert.match(preview.projectionError, /Skill/);
+  assert.deepEqual(state, original);
+});
+
+test("inactive and random theft previews preserve the current placement", () => {
+  const state = ready();
+  for (const resolution of [
+    null,
+    {
+      resolutionId: state.resolutions[0].id,
+      draft: emptyDraft(),
+      effects: [
+        Effect.parse({ kind: "addSlot", id: randomUUID() }),
+        Effect.parse({ kind: "stealResource", targetId: randomUUID() }),
+      ],
+      actor: actor(state),
+    },
+  ]) {
+    const preview = previewResolutionEffects(state, resolution);
+    assert.equal(preview.placementState, state);
+    assert.deepEqual(preview.effectStages, [state]);
+    assert.equal(preview.projectionError, "");
+  }
+});
+
+test("chronicle activity hides room administration and keeps game events", () => {
+  for (const summary of [
+    "Rotated the invitation.",
+    "Created the room.",
+    "A player joined.",
+    "A player left the room.",
+  ]) {
+    assert.equal(isChronicleActivity({ payload: { summary } }), false);
+  }
+  assert.equal(
+    isChronicleActivity({ payload: { summary: "Resolved a prompt." } }),
+    true,
+  );
+  assert.equal(isChronicleActivity({ payload: {} }), true);
+});
+
 test("new slot preview and committed placement use the same stable identifier", () => {
   const s = ready(),
     id = randomUUID(),

@@ -15,7 +15,8 @@ import { CharacterRecord } from "../components/record/CharacterRecord";
 import { PromptPanel } from "../components/prompts/PromptPanel";
 import { emptyDraft, type ResolutionDraft } from "../components/prompts/model";
 import { ActivityFeed } from "../components/rooms/ActivityFeed";
-import { Avatar } from "../components/ui/Avatar";
+import { RoomPanel } from "../components/rooms/RoomPanel";
+import { StoryTimeline } from "../components/record/StoryTimeline";
 import { Button, Panel, ErrorNotice } from "../components/ui/primitives";
 import { IconButton } from "../components/ui/Dialog";
 import { CreationForm } from "./CreationForm";
@@ -28,7 +29,8 @@ import {
   saveDraft,
   clearDraft,
 } from "../storage/local";
-import { executeGame } from "../application/commands";
+import { previewResolutionEffects } from "../application/preview";
+import { isChronicleActivity } from "../application/activity";
 import { archive, download, journalMarkdown } from "../storage/archive";
 type Page = "record" | "prompt" | "journal" | "room" | "shared" | "activity";
 interface RoomResponse {
@@ -79,8 +81,6 @@ export function GameClient({
   >([]);
   const [unread, setUnread] = useState(0);
   const seenRevision = useRef<bigint | null>(null);
-  const [chronology, setChronology] = useState("");
-  const [editingTime, setEditingTime] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
   const cached = useRef<{ signature: string; body: unknown } | null>(null);
   const lock = useRef(false);
@@ -251,14 +251,7 @@ export function GameClient({
     seenRevision.current = revision;
     if (previous === null || revision <= previous) return;
     const additions = state.logs.filter(
-      (log) =>
-        BigInt(log.revision) > previous &&
-        ![
-          "Rotated the invitation.",
-          "Created the room.",
-          "A player joined.",
-          "A player left the room.",
-        ].includes(String(log.payload.summary ?? "")),
+      (log) => BigInt(log.revision) > previous && isChronicleActivity(log),
     );
     if (!additions.length) return;
     setNotifications((old) =>
@@ -362,59 +355,24 @@ export function GameClient({
       </div>
     );
   const currentState = state;
-  let placementState = state,
-    projectionError = "";
-  const effectStages: GameSnapshot[] = [state];
-  if (
-    page === "prompt" &&
-    pending &&
-    own &&
-    !effects.some((e) => e.kind === "stealResource")
-  ) {
-    for (let count = 1; count <= effects.length; count++) {
-      try {
-        const projected = executeGame(
-          state,
-          {
-            kind: "resolve",
+  const { placementState, effectStages, projectionError } =
+    previewResolutionEffects(
+      state,
+      page === "prompt" && pending && own
+        ? {
             resolutionId: pending.id,
-            draft: { ...draft, effectsConfirmed: true },
-            effects: effects.slice(0, count),
-            omitExperience: true,
-            exceptionNote: "Placement preview",
-          },
-          {
-            userId,
-            vampireId: own.id,
-            owner: meta?.ownerId === userId || mode === "solo",
-            memberCount: 1,
-            turnOrder: [own.id],
-          },
-          {
-            id: () => crypto.randomUUID(),
-            now: () => new Date().toISOString(),
-            integer: () => {
-              throw new Error("Random effects are resolved on submission.");
+            draft,
+            effects,
+            actor: {
+              userId,
+              vampireId: own.id,
+              owner: meta?.ownerId === userId || mode === "solo",
+              memberCount: 1,
+              turnOrder: [own.id],
             },
-          },
-          true,
-        ).state;
-        projected.game.status = state.game.status;
-        projected.vampires = projected.vampires.map((v) => ({
-          ...v,
-          status: state.vampires.find((x) => x.id === v.id)!.status,
-        }));
-        effectStages.push(projected);
-        placementState = projected;
-      } catch (e) {
-        projectionError =
-          e instanceof Error
-            ? e.message
-            : "Complete trait changes to preview placement.";
-        break;
-      }
-    }
-  }
+          }
+        : null,
+    );
   const canAct = Boolean(
     own &&
     own.status === "playing" &&
@@ -424,15 +382,7 @@ export function GameClient({
     (state.game.mode !== "live" || state.liveTurn?.vampireId === own.id),
   );
   const items = state.logs
-    .filter(
-      (log) =>
-        ![
-          "Rotated the invitation.",
-          "Created the room.",
-          "A player joined.",
-          "A player left the room.",
-        ].includes(String(log.payload.summary ?? "")),
-    )
+    .filter(isChronicleActivity)
     .slice(-20)
     .reverse()
     .map((log) => {
@@ -493,50 +443,15 @@ export function GameClient({
             />
           </div>
         </div>
-        <section className="timeline-panel" aria-label="Story timeline">
-          <div>
-            <p className="eyebrow">In-world time</p>
-            <strong>{state.game.chronology || "Date not set"}</strong>
-          </div>
-          {(mode === "solo" || meta?.ownerId === userId) &&
-            state.game.status === "playing" && (
-              <Button
-                disabled={saving || expired || (mode === "room" && !online)}
-                variant="primary"
-                onClick={() => {
-                  setChronology(state.game.chronology);
-                  setEditingTime(!editingTime);
-                }}
-              >
-                Update story time
-              </Button>
-            )}
-          {editingTime && (
-            <form
-              className="timeline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void send({ kind: "setTimeline", chronology, region: "" })
-                  .then(() => setEditingTime(false))
-                  .catch(() => {});
-              }}
-            >
-              <label>
-                Current date or era
-                <input
-                  required
-                  maxLength={200}
-                  placeholder="e.g. Winter, 1450 — twenty years later"
-                  value={chronology}
-                  onChange={(e) => setChronology(e.target.value)}
-                />
-              </label>
-              <Button type="submit" disabled={saving || !chronology.trim()}>
-                Save story time
-              </Button>
-            </form>
-          )}
-        </section>
+        <StoryTimeline
+          state={state}
+          owner={mode === "solo" || meta?.ownerId === userId}
+          disabled={saving || expired || (mode === "room" && !online)}
+          saving={saving}
+          onSave={(chronology) =>
+            send({ kind: "setTimeline", chronology, region: "" })
+          }
+        />
         <aside
           className="activity-notifications"
           aria-live="polite"
@@ -714,111 +629,15 @@ export function GameClient({
                     <Journal snapshot={state} vampireId={own?.id} />
                   )}
                   {page === "room" && meta && (
-                    <Panel title="Around the table">
-                      <ul className="member-list">
-                        {meta.members.map((m) => (
-                          <li key={m.userId}>
-                            <Avatar
-                              name={m.profile?.username}
-                              src={m.profile?.avatarUrl}
-                            />
-                            <div>
-                              <strong>
-                                {m.profile?.username ?? "Player"}
-                                {m.userId === userId ? " (you)" : ""}
-                                {m.userId === meta.ownerId ? " · Owner" : ""}
-                              </strong>
-                              {m.profile?.pronouns && (
-                                <small>{m.profile.pronouns}</small>
-                              )}
-                              <small>
-                                {state.vampires.find(
-                                  (v) => v.playerId === m.userId,
-                                )?.name ?? "Creating a vampire"}
-                              </small>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                      {code &&
-                        meta.ownerId === userId &&
-                        state.game.status === "creation" && (
-                          <p className="note">
-                            Invitation code: <strong>{code}</strong>
-                            <br />
-                            Expires in seven days. Share it with your group.
-                          </p>
-                        )}
-                      {state.game.status === "creation" &&
-                        meta.members.length < 2 && (
-                          <p className="note">
-                            Invite at least one other player. Two players must
-                            join and everyone must create a vampire before the
-                            chronicle can begin.
-                          </p>
-                        )}
-                      {meta.ownerId === userId ? (
-                        <div className="flex flex-wrap gap-3">
-                          {state.game.status === "creation" && (
-                            <>
-                              <Button
-                                disabled={
-                                  saving ||
-                                  meta.members.length < 2 ||
-                                  meta.members.some(
-                                    (member) =>
-                                      !state.vampires.some(
-                                        (v) => v.playerId === member.userId,
-                                      ),
-                                  )
-                                }
-                                onClick={() => act({ kind: "start" })}
-                              >
-                                Start chronicle
-                              </Button>
-                              <Button
-                                variant="secondary"
-                                disabled={saving}
-                                onClick={() => act({ kind: "rotateInvite" })}
-                              >
-                                Refresh invite
-                              </Button>
-                            </>
-                          )}
-                          {state.game.status !== "ended" && (
-                            <Button
-                              variant="primary"
-                              disabled={saving}
-                              onClick={() => {
-                                if (
-                                  confirm(
-                                    "Close this room for everyone? Existing records remain readable.",
-                                  )
-                                )
-                                  act({ kind: "close" });
-                              }}
-                            >
-                              Close room
-                            </Button>
-                          )}
-                        </div>
-                      ) : (
-                        <Button
-                          variant="primary"
-                          disabled={saving}
-                          onClick={() => {
-                            if (
-                              confirm(
-                                "Leave this room? Your vampire remains in its archive and you lose room access.",
-                              )
-                            )
-                              act({ kind: "leave" });
-                          }}
-                        >
-                          Leave room
-                        </Button>
-                      )}
-                    </Panel>
+                    <RoomPanel
+                      state={state}
+                      members={meta.members}
+                      ownerId={meta.ownerId}
+                      userId={userId}
+                      code={code}
+                      saving={saving}
+                      act={act}
+                    />
                   )}
                 </>
               </main>
