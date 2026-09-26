@@ -1,60 +1,172 @@
-# Thousand Year Old Vampire companion
+# TYOV Companion _(tyov-companion)_
 
-An unofficial Next.js application for solo chronicles, asynchronous letters and live multiplayer rooms. Bring your own copy of Tim Hutchings's book. Prompt prose and artwork are not included; players interpret prompt effects while the app tracks traits and enforces record constraints.
+An unofficial digital companion for solo and multiplayer Thousand Year Old Vampire chronicles.
 
-## Run locally
+TYOV Companion tracks characters, memories, resources, journals, and prompt navigation without reproducing the book's prompt text or artwork. Bring your own copy of _Thousand Year Old Vampire_ and make the narrative decisions yourself; the application handles record keeping and enforces its documented game constraints.
 
-Use Node.js 22.12+ within the 22.x release line:
+## Table of Contents
+
+- [Background](#background)
+- [Install](#install)
+- [Usage](#usage)
+- [Configuration](#configuration)
+- [Testing](#testing)
+- [Project Structure](#project-structure)
+- [Deployment](#deployment)
+- [Security](#security)
+- [Thanks](#thanks)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Background
+
+The application supports three ways to play:
+
+- Solo chronicles stored in the browser, with JSON import and export.
+- Epistolary rooms where players write asynchronously in a shared world.
+- Live rooms where players take turns together.
+
+The project uses Next.js and React for the application, IndexedDB for local games, and Supabase Auth, PostgreSQL, and Realtime for multiplayer. The implementation follows _Thousand Year Old Vampire_ version 1.04. Interpretations and deliberate conventions are recorded in [the rules notes](docs/rules.md).
+
+This companion is a bookkeeping tool rather than an automated prompt referee. The user interface includes the base prompt catalog, but players still interpret prompt prose and decide whether their narrative choices fit.
+
+## Install
+
+### Dependencies
+
+Install Node.js 22 and npm. The required Node major version is also recorded in `.nvmrc`.
+
+Clone the repository, then install the locked dependencies:
 
 ```sh
 npm ci
+```
+
+Multiplayer additionally requires an existing Supabase project and a restricted PostgreSQL application login. Solo play has no external service dependency.
+
+## Usage
+
+Start the development server:
+
+```sh
 npm run dev
 ```
 
-Open http://127.0.0.1:3000. Solo play works without configuration. Browser storage is local to this origin; export saves before switching computers or domains.
+Open <http://127.0.0.1:3000>.
 
-For multiplayer, copy `.env.example` to `.env.local` and configure your existing Supabase project. Never commit the filled environment file. Database migrations and complete setup instructions are in [the deployment guide](docs/phase-5-deployment.md).
+Solo records remain in browser storage for that origin. Export saves regularly before clearing browser data, changing computers, or moving the application to another domain.
 
-## GitHub and Vercel
+Create a production build and run it locally with:
 
-Follow [docs/github-vercel.md](docs/github-vercel.md). It includes the exact Git commands and hosting settings. The repository root must be the folder containing this README and `package.json`.
+```sh
+npm run build
+npm start
+```
 
-## Verify
+## Configuration
+
+Solo mode works with no environment variables. For multiplayer, copy the example file and fill in values from your Supabase project:
+
+```sh
+cp .env.example .env.local
+```
+
+On PowerShell, use:
+
+```powershell
+Copy-Item .env.example .env.local
+```
+
+| Variable                        | Purpose                                                                      |
+| ------------------------------- | ---------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Public Supabase project URL used by the browser client                       |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase anonymous key used by the browser client                     |
+| `DATABASE_URL`                  | Server-only connection string for the restricted `tyov_app` PostgreSQL login |
+| `DATABASE_SSL`                  | PostgreSQL TLS mode: `require`, `verify-full`, or `disable`                  |
+| `ROOM_CODE_SECRET`              | Stable server-only secret of at least 32 random characters                   |
+
+Apply the SQL files in `supabase/migrations` in filename order. Keep `.env.local`, database credentials, and `ROOM_CODE_SECRET` out of version control.
+
+After configuring the database, run the read-only deployment check:
+
+```sh
+node --env-file=.env.local scripts/check-db.mjs
+```
+
+The check verifies the runtime role, schema markers, selected grants, row-level security, and Realtime publication without changing application data.
+
+## Testing
+
+Run the main verification suite:
 
 ```sh
 npm run check
 ```
 
-This checks TypeScript, engine/database tests, room-service integration and the production build. To run the actual application in Chromium:
+This runs TypeScript checking, domain and database tests, room-service tests, and a production build.
+
+Install Chromium and run the browser tests with:
 
 ```sh
 npx playwright install chromium
 npm run test:app
 ```
 
-Browser tests expect no Supabase environment configuration and port 3000 to be free. Real Supabase Auth, SMTP, TLS and Realtime need the deployment guide's two-account acceptance checks on your own project.
+`test:app` expects port 3000 to be free and Supabase public environment variables to be unset. The separate suites cover configured multiplayer and multi-browser behavior:
 
-## Source layout
+```sh
+npm run test:online
+npm run test:ui
+```
 
-| Directory | Purpose |
-|---|---|
-| `src/app` | Next.js pages, styles and API routes |
-| `src/client`, `src/components` | Interactive screens and reusable components |
-| `src/application`, `src/domain` | Commands, data types and pure game rules |
-| `src/server` | Auth, transactions, database mapping and room services |
-| `src/storage` | Local saves, drafts and export/import |
-| `supabase/migrations` | Five ordered schema migrations; apply once |
-| `scripts` | Read-only database check and optional standalone preparation |
-| `tests` | Game, database, service and Next.js browser tests |
+Real authentication, email delivery, TLS, and Realtime still require acceptance testing against your own Supabase project. See [the acceptance checklist](supabase/tests/acceptance.md).
 
-[Rules and source references](docs/rules.md) document the Diary-capacity discrepancy and other explicit interpretations. The UI implements the base catalog; alternate catalogs and arbitrary special containers are not exposed. This companion is not an automated prompt referee.
+## Project Structure
 
-## Cleanup notes
+| Path                  | Purpose                                                           |
+| --------------------- | ----------------------------------------------------------------- |
+| `src/app`             | Next.js pages, layouts, styles, and API routes                    |
+| `src/client`          | Interactive application screens and browser integrations          |
+| `src/components`      | Reusable interface components                                     |
+| `src/application`     | Commands, use cases, and application contracts                    |
+| `src/domain`          | Data types and pure game rules                                    |
+| `src/server`          | Authentication, transactions, database mapping, and room services |
+| `src/storage`         | Local saves, drafts, archives, and import/export                  |
+| `supabase/migrations` | Ordered database schema and security migrations                   |
+| `scripts`             | Database verification and standalone-build preparation            |
+| `tests`               | Domain, database, service, and browser tests                      |
 
-- Preserved the latest JSON logging fix and batched database-query changes.
-- Removed the Vite-only rehearsal app, its dependencies and historical component-demo tests. The real Next.js app/tests remain.
-- Moved the shared stylesheet into `src/app/globals.css`.
-- Replaced phase handoff instructions with this README and the GitHub/Vercel checklist.
-- Added Node version and text-format configuration; expanded exclusions for local secrets, certificates, backups and generated output.
+## Deployment
 
-No database schema changes, dependency version upgrades, Git push or deployment are part of this cleanup. No license has been selected for you. Keep the repository private unless you choose appropriate terms for sharing it; the original game's content is not included.
+The Next.js configuration produces a standalone build suitable for container or Node.js hosting. Before deployment:
+
+1. Apply every database migration in filename order.
+2. Configure all five multiplayer environment variables on the host.
+3. Run `npm run check`.
+4. Run the read-only database check against the deployment database.
+
+The repository root containing `README.md` and `package.json` must be the deployment root.
+
+## Security
+
+Only the Supabase URL and anonymous key belong in `NEXT_PUBLIC_` variables. Keep `DATABASE_URL` and `ROOM_CODE_SECRET` on the server. Production database connections should retain certificate verification, and the application login must remain restricted rather than using an owner or service-role connection.
+
+Do not commit filled environment files, certificates, database backups, exported player records, or room invitation secrets. Report security issues privately to the repository maintainer rather than opening a public issue.
+
+## Thanks
+
+_Thousand Year Old Vampire_ was created by Tim Hutchings. This project is an independent, unofficial companion and does not include the game's prompt prose or artwork.
+
+## Contributing
+
+Use the repository issue tracker for questions and proposed changes. Before submitting a pull request, open an issue to confirm the change fits the project's direction.
+
+Contributions should preserve the documented rule interpretations, keep multiplayer authorization on the server, and include focused tests for behavior changes. Run the following before submitting:
+
+```sh
+npm run check
+```
+
+## License
+
+UNLICENSED. Copyright remains with the repository owner. No permission is granted to copy, modify, or distribute this repository unless the owner provides it separately.
