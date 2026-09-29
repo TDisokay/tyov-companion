@@ -245,15 +245,12 @@ export async function readRoom(
   view: RoomView = "full",
 ) {
   return run(async (db) => {
-    const [roster, state] = await Promise.all([
-      roomRoster(db, id),
-      loadSnapshot(db, id, view),
-    ]);
+    const roster = await roomRoster(db, id);
     if (
       !roster.some((member) => member.active && String(member.user_id) === user)
     )
       throw new HttpError(403, "You do not have access to this room.");
-    return roomView(db, id, user, view, roster, state);
+    return roomView(db, id, user, view, roster);
   });
 }
 export async function roomCommand(
@@ -365,26 +362,29 @@ export async function roomCommand(
       await persistDelta(db, state, after);
       summary = "A player left the room.";
     } else {
+      let result: ReturnType<typeof executeGame>;
       try {
-        const result = executeGame(state, data.command, actor, runtime);
-        if (
-          data.command.kind === "saveRecord" ||
-          data.command.kind === "deleteRecord"
-        )
-          await db.query("select set_config('tyov.record_edit','on',true)");
-        let before = state;
-        for (const step of result.steps) {
-          await persistDelta(db, before, step);
-          before = step;
-        }
-        summary = result.summary;
-        details = result.details;
+        result = executeGame(state, data.command, actor, runtime);
       } catch (e) {
         throw new HttpError(
           400,
           e instanceof Error ? e.message : "Invalid game command.",
         );
       }
+      // Only rule failures are safe to return as validation messages. Database
+      // errors must reach the HTTP handler's sanitized server-error response.
+      if (
+        data.command.kind === "saveRecord" ||
+        data.command.kind === "deleteRecord"
+      )
+        await db.query("select set_config('tyov.record_edit','on',true)");
+      let before = state;
+      for (const step of result.steps) {
+        await persistDelta(db, before, step);
+        before = step;
+      }
+      summary = result.summary;
+      details = result.details;
     }
     const revision = await bump(db, id, user.id, summary, details);
     const result = { revision };

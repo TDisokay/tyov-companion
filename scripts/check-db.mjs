@@ -10,7 +10,7 @@ if (!process.env.DATABASE_URL) {
   console.error("DATABASE_URL is missing. Load your private environment file.");
   process.exit(1);
 }
-const sslMode = process.env.DATABASE_SSL ?? "require";
+const sslMode = process.env.DATABASE_SSL ?? "verify-full";
 if (!["require", "verify-full", "disable"].includes(sslMode)) {
   console.error("DATABASE_SSL must be require, verify-full, or disable.");
   process.exit(1);

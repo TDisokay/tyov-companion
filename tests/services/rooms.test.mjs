@@ -12,6 +12,7 @@ import {
   roomCommand,
 } from "../../dist/server/rooms.js";
 import { emptyDraft } from "../../dist/components/prompts/model.js";
+import { handle } from "../../dist/server/http.js";
 const creation = {
   name: "Ada",
   origin: "A scribe.",
@@ -160,7 +161,46 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
       /permission denied/,
     );
     await db.exec("reset role; set role tyov_runtime");
+    const beforeDeniedRead = queryCount;
     await assert.rejects(readRoom(room.id, outsider.id, run), /access/);
+    assert.equal(
+      queryCount - beforeDeniedRead,
+      1,
+      "deny before loading game data",
+    );
+    await assert.rejects(readRoom(randomUUID(), outsider.id, run), /access/);
+    const databaseFailure = new Error(
+      "private database detail: secret-row-value",
+    );
+    const failingRun = (work) =>
+      run((db) =>
+        work({
+          query: (sql, values) => {
+            if (sql.startsWith("insert into public.vampires"))
+              throw databaseFailure;
+            return db.query(sql, values);
+          },
+        }),
+      );
+    const beforeFailedWrite = await readRoom(room.id, owner.id, run);
+    const failedCommand = {
+      commandId: randomUUID(),
+      expectedRevision: beforeFailedWrite.state.game.revision,
+      command: { kind: "createVampire", creation },
+    };
+    await assert.rejects(
+      roomCommand(room.id, owner, failedCommand, failingRun),
+      (error) => error === databaseFailure,
+    );
+    const response = await handle(() =>
+      roomCommand(room.id, owner, failedCommand, failingRun),
+    );
+    assert.equal(response.status, 500);
+    assert.ok(!(await response.text()).includes("secret-row-value"));
+    assert.deepEqual(
+      (await readRoom(room.id, owner.id, run)).state,
+      beforeFailedWrite.state,
+    );
     const command = async (user, cmd) => {
       const { state } = await readRoom(room.id, user.id, run);
       const body = {

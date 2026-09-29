@@ -37,7 +37,15 @@ export async function readProfile(userId: string, run = connection) {
       limit 1`,
       [userId, "Player"],
     );
-    return accountProfile(rows[0]!);
+    // A concurrent first request can win ON CONFLICT after this statement's
+    // snapshot was taken. Read again with a fresh snapshot in that case.
+    const row =
+      rows[0] ??
+      (
+        await db.query("select * from public.profiles where id=$1", [userId])
+      )[0];
+    if (!row) throw new Error("Profile could not be loaded.");
+    return accountProfile(row);
   });
 }
 export async function updateProfile(

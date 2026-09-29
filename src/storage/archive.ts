@@ -198,6 +198,19 @@ export function parseArchive(raw: unknown): SoloSave {
   validateMemoryState(s);
   validateCatalog(s.prompts, s.game.id);
   const vid = s.vampires[0]?.id;
+  const identifiers = new Set([s.game.id]);
+  for (const records of Object.values(s)) {
+    if (!Array.isArray(records)) continue;
+    for (const record of records) {
+      if (record.gameId !== s.game.id)
+        throw new Error("Archive contains a foreign record.");
+      if ("id" in record) {
+        if (identifiers.has(record.id))
+          throw new Error("Archive contains a duplicate record ID.");
+        identifiers.add(record.id);
+      }
+    }
+  }
   for (const key of [
     "skills",
     "marks",
@@ -212,6 +225,33 @@ export function parseArchive(raw: unknown): SoloSave {
   for (const p of s.resolutions)
     if (p.scopeKey !== (s.game.rules.promptScope === "game" ? s.game.id : vid))
       throw new Error("Invalid prompt scope.");
+  const characters = new Set(s.characters.map((c) => c.id));
+  const relationships = new Set<string>();
+  for (const character of s.characters)
+    if (
+      character.createdByVampireId !== vid ||
+      (character.representsVampireId !== null &&
+        character.representsVampireId !== vid)
+    )
+      throw new Error("Archive contains a foreign Character owner.");
+  for (const relationship of s.relationships) {
+    if (
+      !characters.has(relationship.characterId) ||
+      relationship.vampireId !== vid
+    )
+      throw new Error("Archive contains an orphan relationship.");
+    const key = `${relationship.characterId}:${relationship.vampireId}`;
+    if (relationships.has(key))
+      throw new Error("Archive contains a duplicate relationship.");
+    relationships.add(key);
+  }
+  const resolutions = new Set(s.resolutions.map((r) => r.id));
+  for (const entry of s.journal)
+    if (entry.resolutionId !== null && !resolutions.has(entry.resolutionId))
+      throw new Error("Archive contains an orphan journal entry.");
+  for (const log of s.logs)
+    if (log.actorId !== vid)
+      throw new Error("Archive contains a foreign activity actor.");
   return { ...parsed, snapshot: s };
 }
 export function archive(s: GameSnapshot): SoloSave {

@@ -82,7 +82,7 @@ Copy-Item .env.example .env.local
 | `NEXT_PUBLIC_SUPABASE_URL`      | Public Supabase project URL used by the browser client                       |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase anonymous key used by the browser client                     |
 | `DATABASE_URL`                  | Server-only connection string for the restricted `tyov_app` PostgreSQL login |
-| `DATABASE_SSL`                  | PostgreSQL TLS mode: `require`, `verify-full`, or `disable`                  |
+| `DATABASE_SSL`                  | PostgreSQL TLS mode; defaults to `verify-full` for certificate verification |
 | `ROOM_CODE_SECRET`              | Stable server-only secret of at least 32 random characters                   |
 
 Apply the SQL files in `supabase/migrations` in filename order. Keep `.env.local`, database credentials, and `ROOM_CODE_SECRET` out of version control.
@@ -93,7 +93,7 @@ After configuring the database, run the read-only deployment check:
 node --env-file=.env.local scripts/check-db.mjs
 ```
 
-The check verifies the runtime role, schema markers, selected grants, row-level security, and Realtime publication without changing application data.
+The check verifies the runtime role, schema markers, selected grants, row-level security, and Realtime publication without changing application data. Use `DATABASE_SSL=verify-full` in production. The driver's `require` mode encrypts traffic but does not verify certificates; `disable` turns TLS off and is intended only for local databases. Existing configurations using `require` must be updated explicitly.
 
 ## Testing
 
@@ -112,14 +112,14 @@ npx playwright install chromium
 npm run test:app
 ```
 
-`test:app` expects port 3000 to be free and Supabase public environment variables to be unset. The separate suites cover configured multiplayer and multi-browser behavior:
+`test:app` expects port 3000 to be free and explicitly disables Supabase configuration, even when `.env.local` is present. The separate suites cover configured multiplayer and multi-browser behavior:
 
 ```sh
 npm run test:online
 npm run test:ui
 ```
 
-Real authentication, email delivery, TLS, and Realtime still require acceptance testing against your own Supabase project. See [the acceptance checklist](supabase/tests/acceptance.md).
+Real authentication, email delivery, TLS, and Realtime still require acceptance testing against your own Supabase project.
 
 ## Project Structure
 
