@@ -7,7 +7,7 @@ export interface Queryable {
 export class DatabaseConfigurationError extends Error {}
 let client: ReturnType<typeof postgres> | undefined;
 function sslMode() {
-  const mode = process.env.DATABASE_SSL ?? "require";
+  const mode = process.env.DATABASE_SSL ?? "verify-full";
   if (mode === "disable") return false;
   if (mode === "require" || mode === "verify-full") return mode;
   throw new DatabaseConfigurationError(

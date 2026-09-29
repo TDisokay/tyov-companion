@@ -70,6 +70,18 @@ for (const width of [320, 390, 768, 1440]) {
         body: "{}",
       }),
     );
+    await page.route("**/api/account", (route) =>
+      route.fulfill({
+        json: {
+          id: owner,
+          username: "Player",
+          avatarUrl: "",
+          pronouns: "",
+          bio: "",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      }),
+    );
     await page.route(`**/api/rooms/${id}`, async (route) => {
       if (route.request().method() === "POST") {
         state = executeGame(

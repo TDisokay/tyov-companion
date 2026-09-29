@@ -118,6 +118,74 @@ test("local command retries, conflicts, reload, archive import and atomic failur
   assert.equal(copy.experiences.length, 6);
   parseArchive(archive(copy));
 });
+test("archive import remaps references without rewriting story text or log payloads", async () => {
+  const s = ready();
+  s.vampires[0].origin = s.game.id;
+  s.experiences[0].text = s.memories[0].id;
+  s.logs.push({
+    id: randomUUID(),
+    gameId: s.game.id,
+    revision: "0",
+    eventIndex: 0,
+    actorId: s.vampires[0].id,
+    kind: "activity",
+    payload: { summary: s.game.id, id: s.vampires[0].id },
+    createdAt: new Date().toISOString(),
+  });
+  const copy = await loadSolo(await importSolo(archive(s)));
+  assert.notEqual(copy.game.id, s.game.id);
+  assert.equal(copy.vampires[0].origin, s.game.id);
+  assert.equal(copy.experiences[0].text, s.memories[0].id);
+  assert.equal(copy.experiences[0].memoryId, copy.memories[0].id);
+  assert.equal(copy.logs[0].actorId, copy.vampires[0].id);
+  assert.deepEqual(copy.logs[0].payload, s.logs[0].payload);
+  parseArchive(archive(copy));
+});
+
+test("archives reject foreign, duplicate and orphan records before storage", async () => {
+  const mutations = [
+    (s) => {
+      s.characters[0].gameId = randomUUID();
+    },
+    (s) => {
+      s.characters[0].createdByVampireId = randomUUID();
+    },
+    (s) => {
+      s.characters[0].representsVampireId = randomUUID();
+    },
+    (s) => {
+      s.skills.push(structuredClone(s.skills[0]));
+    },
+    (s) => {
+      s.marks[0].id = s.skills[0].id;
+    },
+    (s) => {
+      s.relationships[0].characterId = randomUUID();
+    },
+    (s) => {
+      s.relationships.push(structuredClone(s.relationships[0]));
+    },
+    (s) => {
+      s.journal.push({
+        id: randomUUID(),
+        gameId: s.game.id,
+        vampireId: s.vampires[0].id,
+        resolutionId: randomUUID(),
+        format: "journal",
+        body: "Orphan entry",
+        visibility: "owner",
+        createdAt: new Date().toISOString(),
+      });
+    },
+  ];
+  for (const mutate of mutations) {
+    const s = ready();
+    mutate(s);
+    assert.throws(() => parseArchive(archive(s)), /foreign|duplicate|orphan/);
+    await assert.rejects(importSolo(archive(s)), /foreign|duplicate|orphan/);
+  }
+});
+
 test("effect previews keep valid stages and leave the original record untouched", () => {
   const state = ready();
   const original = structuredClone(state);

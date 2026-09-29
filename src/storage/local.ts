@@ -124,16 +124,41 @@ export async function importSolo(raw: unknown) {
     if (Array.isArray(value))
       for (const item of value as { id?: string }[])
         if (item.id) replacements.set(item.id, crypto.randomUUID());
-  function remap(value: unknown): unknown {
-    if (typeof value === "string") return replacements.get(value) ?? value;
-    if (Array.isArray(value)) return value.map(remap);
-    if (value && typeof value === "object")
-      return Object.fromEntries(
-        Object.entries(value).map(([k, v]) => [k, remap(v)]),
-      );
-    return value;
+  const referenceFields = new Set([
+    "id",
+    "gameId",
+    "vampireId",
+    "holderId",
+    "characterId",
+    "representsVampireId",
+    "createdByVampireId",
+    "slotId",
+    "containerId",
+    "memoryId",
+    "scopeKey",
+    "resolutionId",
+    "actorId",
+  ]);
+  function remapRecord<T extends object>(record: T): T {
+    return Object.fromEntries(
+      Object.entries(record).map(([key, value]) => [
+        key,
+        referenceFields.has(key) && typeof value === "string"
+          ? (replacements.get(value) ?? value)
+          : value,
+      ]),
+    ) as T;
   }
-  const copy = remap(s) as GameSnapshot;
+  const copy = Object.fromEntries(
+    Object.entries(s).map(([key, value]) => [
+      key,
+      Array.isArray(value)
+        ? value.map(remapRecord)
+        : value && typeof value === "object"
+          ? remapRecord(value)
+          : value,
+    ]),
+  ) as unknown as GameSnapshot;
   copy.game.title += " (imported copy)";
   await (await db()).add("games", copy, copy.game.id);
   return copy.game.id;
