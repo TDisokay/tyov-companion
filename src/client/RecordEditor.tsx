@@ -14,6 +14,7 @@ type Target = {
   deleting?: boolean;
 };
 const labels: Record<Collection, string> = {
+  vampires: "character record",
   memories: "Memory",
   skills: "Skill",
   marks: "Mark",
@@ -44,7 +45,7 @@ export function RecordActions({ collection, vampireId, id }: Target) {
         label={`${id ? "Edit" : "Add"} ${label}`}
         onClick={() => context.open({ collection, vampireId, id })}
       />
-      {id && context.owner && (
+      {id && context.owner && collection !== "vampires" && (
         <IconButton
           icon="delete"
           variant="primary"
@@ -105,6 +106,7 @@ function Editor({
     const d: Save["data"] = {
       text: "",
       name: "",
+      chronology: "",
       concealment: "",
       checked: false,
       stationary: false,
@@ -116,6 +118,10 @@ function Editor({
     const x = s[t.collection].find((x) => x.id === t.id);
     if (x) {
       if ("description" in x) d.text = x.description;
+      if ("origin" in x) {
+        d.text = x.origin;
+        d.chronology = x.chronology;
+      }
       if ("body" in x) d.text = x.body;
       if ("name" in x) d.name = x.name;
       if ("theme" in x) {
@@ -195,7 +201,7 @@ function Editor({
         ) : (
           <fieldset disabled={busy} className="record-form">
             <legend className="sr-only">{title}</legend>
-            {(t.collection === "memories" || t.collection === "characters") && (
+            {["memories", "characters", "vampires"].includes(t.collection) && (
               <label>
                 {t.collection === "memories" ? "Theme" : "Name"}
                 <input
@@ -213,20 +219,34 @@ function Editor({
                 />
               </label>
             )}
+            {t.collection === "vampires" && (
+              <label>
+                Chronicle starting date and place
+                <input
+                  maxLength={200}
+                  value={data.chronology}
+                  onChange={(e) => patch({ chronology: e.target.value })}
+                />
+              </label>
+            )}
             {!(t.collection === "memories" && t.id) && (
               <label>
                 {t.collection === "journal"
                   ? "Add a letter or an account"
                   : t.collection === "memories"
                     ? "Experience"
-                    : "Description"}
+                    : t.collection === "vampires"
+                      ? "Mortal background"
+                      : "Description"}
                 <textarea
                   aria-label={
                     t.collection === "journal"
                       ? "Add a letter or an account"
                       : t.collection === "memories"
                         ? "Experience"
-                        : "Description"
+                        : t.collection === "vampires"
+                          ? "Mortal background"
+                          : "Description"
                   }
                   required
                   rows={t.collection === "journal" ? 10 : 3}

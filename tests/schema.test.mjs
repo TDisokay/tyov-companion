@@ -22,7 +22,11 @@ test("Phase 1 PostgreSQL constraints and grants", async (t) => {
    grant usage on schema auth to authenticated;
    grant execute on function auth.uid() to authenticated;
   `);
-    for (const name of ["0001_domain.sql", "0002_creation.sql"]) {
+    for (const name of [
+      "0001_domain.sql",
+      "0002_creation.sql",
+      "20261004044304_shared_starting_vampires.sql",
+    ]) {
       await db.exec(
         await readFile(
           new URL(`../supabase/migrations/${name}`, import.meta.url),

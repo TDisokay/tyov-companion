@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { GameSnapshot } from "../domain/types";
-import { Button, Panel, Empty, Badge } from "../components/ui/primitives";
+import { Button, Panel, Empty } from "../components/ui/primitives";
 import { IconButton } from "../components/ui/Dialog";
 import { RecordActions } from "./RecordEditor";
 
@@ -45,8 +45,7 @@ export function Journal({
       >
         <div className="journal-detail-meta">
           <p className="journal-context">
-            {entry.chronology || "Story date not recorded"} ·{" "}
-            {entry.region || "Place not recorded"}
+            {entry.chronology || "Story date not recorded"}
           </p>
           <p className="journal-context">{context(entry.resolutionId)}</p>
         </div>
@@ -62,7 +61,7 @@ export function Journal({
       (j) =>
         (!author || author === j.vampireId) &&
         (!kind || (kind === "prompt" ? j.resolutionId : !j.resolutionId)) &&
-        `${j.body} ${name(j.vampireId)} ${j.chronology ?? ""} ${j.region ?? ""} ${context(j.resolutionId)}`
+        `${j.body} ${name(j.vampireId)} ${j.chronology ?? ""} ${context(j.resolutionId)}`
           .toLocaleLowerCase()
           .includes(query.trim().toLocaleLowerCase()),
     )
@@ -81,7 +80,7 @@ export function Journal({
           Search accounts
           <input
             type="search"
-            placeholder="Text, vampire, date, or place"
+            placeholder="Text, vampire, or date"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -114,11 +113,9 @@ export function Journal({
           <article className="shared-card" key={j.id}>
             <div className="card-title">
               <h3>{name(j.vampireId)}</h3>
-              <Badge>{j.format}</Badge>
             </div>
             <p className="journal-context">
-              {j.chronology || "Story date not recorded"} ·{" "}
-              {j.region || "Place not recorded"}
+              {j.chronology || "Story date not recorded"}
             </p>
             <p className="journal-context">{context(j.resolutionId)}</p>
             <p className="journal-preview">{j.body}</p>

@@ -63,6 +63,7 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
       "0003_runtime.sql",
       "0004_timeline_public_journal.sql",
       "0005_record_editing.sql",
+      "20261004044304_shared_starting_vampires.sql",
       "20260925080653_account_profiles.sql",
       "20260925085916_persist_room_invitation.sql",
     ])
@@ -95,6 +96,19 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
       },
     ]);
     assert.deepEqual(await createRoom(owner, input, run), room);
+    assert.equal(
+      (await readRoom(room.id, owner.id, run)).state.game.rules.allowTheft,
+      false,
+    );
+    const theftRoom = await createRoom(
+      owner,
+      { ...input, commandId: randomUUID(), allowTheft: true },
+      run,
+    );
+    assert.equal(
+      (await readRoom(theftRoom.id, owner.id, run)).state.game.rules.allowTheft,
+      true,
+    );
     const beforeRoomRead = queryCount;
     assert.equal(
       (await readRoom(room.id, owner.id, run)).joinCode,
@@ -245,8 +259,19 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
         ...creation,
         mortals: [
           { ...creation.mortals[0], characterId: waiting.characters[0].id },
-          ...creation.mortals.slice(1),
+          {
+            name: waiting.vampires[0].name,
+            characterId: waiting.vampires[0].id,
+            description: "My oldest friend",
+          },
+          creation.mortals[2],
         ],
+        immortal: {
+          ...creation.immortal,
+          characterId: waiting.characters.find(
+            (c) => c.mortality === "immortal",
+          ).id,
+        },
       },
     });
     assert.equal(
@@ -257,6 +282,32 @@ test("room service authorization, invitations, idempotency, stale revisions, pub
     );
     await assert.rejects(command(guest, { kind: "start" }), /owner/);
     await command(owner, { kind: "start" });
+    const sharedVampire = (
+      await readRoom(room.id, owner.id, run)
+    ).state.characters.find(
+      (c) => c.representsVampireId === waiting.vampires[0].id,
+    );
+    assert.ok(sharedVampire);
+    await command(owner, {
+      kind: "saveRecord",
+      collection: "vampires",
+      id: waiting.vampires[0].id,
+      vampireId: waiting.vampires[0].id,
+      data: {
+        name: "Ada renamed",
+        text: creation.origin,
+        chronology: creation.chronology,
+      },
+    });
+    const renamed = (await readRoom(room.id, owner.id, run)).state;
+    assert.equal(
+      renamed.vampires.find((v) => v.id === waiting.vampires[0].id).name,
+      "Ada renamed",
+    );
+    assert.equal(
+      renamed.characters.find((c) => c.id === sharedVampire.id).name,
+      "Ada renamed",
+    );
     await assert.rejects(
       joinRoom(outsider, { code: room.joinCode }, run),
       /no longer/,

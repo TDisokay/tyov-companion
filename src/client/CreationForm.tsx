@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Creation, type CreationInput } from "../application/contracts";
 import { Button, Panel, ErrorNotice } from "../components/ui/primitives";
+import { creationCharacters } from "../application/characters";
 import type { GameSnapshot } from "../domain/types";
 const blank = (): CreationInput => ({
   name: "",
@@ -259,9 +260,10 @@ export function CreationForm({
                         aria-label={`Mortal ${i + 1}: use a shared character`}
                         value={person.characterId ?? ""}
                         onChange={(e) => {
-                          const shared = snapshot.characters.find(
-                            (c) => c.id === e.target.value,
-                          );
+                          const shared = creationCharacters(
+                            snapshot,
+                            "mortal",
+                          ).find((c) => c.id === e.target.value);
                           change({
                             mortals: data.mortals.map((x, j) =>
                               j === i
@@ -278,18 +280,20 @@ export function CreationForm({
                         }}
                       >
                         <option value="">Create a new mortal</option>
-                        {snapshot.characters
+                        {creationCharacters(snapshot, "mortal")
                           .filter(
                             (c) =>
-                              c.mortality === "mortal" &&
-                              c.status === "alive" &&
+                              c.id !== data.immortal.characterId &&
                               !data.mortals.some(
                                 (m, j) => j !== i && m.characterId === c.id,
                               ),
                           )
                           .map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.name} — {c.description}
+                              {c.name} - introduced by{" "}
+                              {snapshot.vampires.find(
+                                (v) => v.id === c.createdByVampireId,
+                              )?.name ?? "Unknown vampire"}
                             </option>
                           ))}
                       </select>
@@ -332,12 +336,50 @@ export function CreationForm({
         )}
         {step === 4 && (
           <Panel title="The one who changed you">
+            {snapshot && snapshot.game.mode !== "solo" && (
+              <label>
+                Use a shared immortal or vampire
+                <select
+                  value={data.immortal.characterId ?? ""}
+                  onChange={(e) => {
+                    const shared = creationCharacters(
+                      snapshot,
+                      "immortal",
+                    ).find((c) => c.id === e.target.value);
+                    change({
+                      immortal: shared
+                        ? {
+                            characterId: shared.id,
+                            name: shared.name,
+                            description: "",
+                          }
+                        : { name: "", description: "" },
+                    });
+                  }}
+                >
+                  <option value="">Create a new immortal</option>
+                  {creationCharacters(snapshot, "immortal")
+                    .filter(
+                      (c) => !data.mortals.some((m) => m.characterId === c.id),
+                    )
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} - introduced by{" "}
+                        {snapshot.vampires.find(
+                          (v) => v.id === c.createdByVampireId,
+                        )?.name ?? "Unknown vampire"}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
             <div className="creation-grid">
               <label>
                 Immortal’s name
                 <input
                   required
                   value={data.immortal.name}
+                  readOnly={Boolean(data.immortal.characterId)}
                   onChange={(e) =>
                     change({
                       immortal: { ...data.immortal, name: e.target.value },

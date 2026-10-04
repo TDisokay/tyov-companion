@@ -7,7 +7,10 @@ import { readFile } from "node:fs/promises";
 import { emptyGame, addVampire } from "../dist/application/create.js";
 import { executeGame } from "../dist/application/commands.js";
 import { previewResolutionEffects } from "../dist/application/preview.js";
-import { isChronicleActivity } from "../dist/application/activity.js";
+import {
+  activityActor,
+  isChronicleActivity,
+} from "../dist/application/activity.js";
 import { Effect } from "../dist/application/contracts.js";
 import { loadSnapshot, persistDelta } from "../dist/server/persistence.js";
 import {
@@ -16,7 +19,11 @@ import {
   loadSolo,
   importSolo,
 } from "../dist/storage/local.js";
-import { archive, parseArchive } from "../dist/storage/archive.js";
+import {
+  archive,
+  parseArchive,
+  journalMarkdown,
+} from "../dist/storage/archive.js";
 import { emptyDraft } from "../dist/components/prompts/model.js";
 const runtime = {
   id: randomUUID,
@@ -320,6 +327,7 @@ test("real PostgreSQL persistence roundtrip, diary emptying, permanent immutabil
       "0003_runtime.sql",
       "0004_timeline_public_journal.sql",
       "0005_record_editing.sql",
+      "20261004044304_shared_starting_vampires.sql",
     ])
       await db.exec(
         await readFile(
@@ -726,4 +734,270 @@ test("deleting the final Diary Memory preserves the empty physical Resource", ()
   assert.equal(s.resources[0].kind, "ordinary");
   assert.equal(s.resources[0].memoryCapacity, null);
   assert.ok(!s.experiences.some((e) => e.memoryId === memory.id));
+});
+
+test("creation can link other player vampires and existing immortals without duplicating them", () => {
+  const first = randomUUID(),
+    second = randomUUID();
+  const base = addVampire(
+    emptyGame(randomUUID(), "Shared", "epistolary"),
+    creation,
+    first,
+    runtime,
+  );
+  const maker = base.characters.find((c) => c.mortality === "immortal");
+  const shared = {
+    ...creation,
+    mortals: [
+      {
+        name: "Ada",
+        characterId: base.vampires[0].id,
+        description: "My oldest friend",
+      },
+      ...creation.mortals.slice(1),
+    ],
+    immortal: {
+      name: maker.name,
+      characterId: maker.id,
+      description: "Also my maker",
+    },
+  };
+  const next = addVampire(base, shared, second, runtime);
+  const proxy = next.characters.find(
+    (c) => c.representsVampireId === base.vampires[0].id,
+  );
+  assert.ok(proxy);
+  assert.equal(
+    next.relationships.find((r) => r.characterId === proxy.id).description,
+    "My oldest friend",
+  );
+  assert.equal(next.characters.filter((c) => c.id === maker.id).length, 1);
+  assert.equal(
+    next.relationships.filter((r) => r.characterId === maker.id).length,
+    2,
+  );
+  const third = addVampire(
+    next,
+    {
+      ...creation,
+      immortal: {
+        name: proxy.name,
+        characterId: proxy.id,
+        description: "My sire",
+      },
+    },
+    randomUUID(),
+    runtime,
+  );
+  assert.equal(
+    third.characters.filter(
+      (c) => c.representsVampireId === base.vampires[0].id,
+    ).length,
+    1,
+  );
+  assert.throws(
+    () =>
+      addVampire(
+        base,
+        {
+          ...shared,
+          immortal: { ...shared.immortal, characterId: base.characters[0].id },
+        },
+        second,
+        runtime,
+      ),
+    /available shared/,
+  );
+  assert.throws(
+    () =>
+      addVampire(
+        base,
+        {
+          ...shared,
+          immortal: { ...shared.immortal, characterId: base.vampires[0].id },
+        },
+        second,
+        runtime,
+      ),
+    /only once/,
+  );
+  assert.equal(base.characters.length, 4);
+});
+
+test("record edits and prompt identity changes persist and synchronize the shared vampire", () => {
+  let s = ready();
+  const id = s.vampires[0].id;
+  s.characters.push({
+    id: randomUUID(),
+    gameId: s.game.id,
+    name: "Ada",
+    description: creation.origin,
+    mortality: "immortal",
+    status: "alive",
+    createdByVampireId: id,
+    representsVampireId: id,
+  });
+  s = executeGame(
+    s,
+    {
+      kind: "saveRecord",
+      collection: "vampires",
+      id,
+      vampireId: id,
+      data: {
+        name: "New identity",
+        text: "A new background",
+        chronology: "1300",
+      },
+    },
+    actor(s),
+    runtime,
+  ).state;
+  assert.equal(s.vampires[0].name, "New identity");
+  assert.equal(s.characters.at(-1).name, "New identity");
+  const changed = executeGame(
+    s,
+    resolve(s, {
+      effects: [
+        Effect.parse({
+          kind: "updateVampire",
+          name: "Another name",
+          text: "A changed past",
+          chronology: "1400",
+        }),
+      ],
+    }),
+    actor(s),
+    runtime,
+  ).state;
+  assert.equal(changed.vampires[0].name, "Another name");
+  assert.equal(changed.vampires[0].chronology, "1400");
+  assert.equal(changed.characters.at(-1).description, "A changed past");
+  assert.throws(() =>
+    executeGame(
+      s,
+      { kind: "deleteRecord", collection: "vampires", id },
+      actor(s),
+      runtime,
+    ),
+  );
+  assert.throws(
+    () =>
+      executeGame(
+        s,
+        resolve(s, {
+          effects: [
+            Effect.parse({
+              kind: "updateVampire",
+              name: "",
+              text: "Background",
+            }),
+          ],
+        }),
+        actor(s),
+        runtime,
+      ),
+    /name and mortal/,
+  );
+});
+
+test("optional theft obeys room settings and handles active and lost resources on both rolls", () => {
+  const first = randomUUID(),
+    second = randomUUID();
+  let s = addVampire(
+    emptyGame(randomUUID(), "Theft", "epistolary"),
+    creation,
+    first,
+    runtime,
+  );
+  s = addVampire(s, creation, second, runtime);
+  s = executeGame(s, { kind: "start" }, actor(s, first), runtime).state;
+  s = executeGame(s, { kind: "reserve" }, actor(s, first), runtime).state;
+  const resource = s.resources.find((r) => r.holderId === s.vampires[1].id);
+  const command = resolve(s, {
+    effects: [Effect.parse({ kind: "stealResource", targetId: resource.id })],
+  });
+  assert.throws(
+    () => executeGame(s, command, actor(s, first), runtime),
+    /not enabled/,
+  );
+  s.game.rules.allowTheft = true;
+  for (const state of ["active", "lost"]) {
+    resource.state = state;
+    for (const die of [1, 6]) {
+      const result = executeGame(s, command, actor(s, first), {
+        ...runtime,
+        integer: () => die,
+      });
+      const taken = result.state.resources.find((r) => r.id === resource.id);
+      assert.equal(taken.state, die === 1 ? "active" : "lost");
+      assert.equal(
+        taken.holderId,
+        die === 1 ? s.vampires[0].id : s.vampires[1].id,
+      );
+      assert.equal(result.details.theftDie, die);
+      assert.equal(resource.state, state);
+    }
+  }
+  resource.kind = "diary";
+  resource.memoryCapacity = 4;
+  const result = executeGame(s, command, actor(s, first), runtime).state;
+  assert.equal(
+    result.resources.find((r) => r.id === resource.id).kind,
+    "ordinary",
+  );
+  assert.equal(result.memories.length, s.memories.length);
+});
+
+test("chronicle export includes attributed records and ordered journal prose without place placeholders", () => {
+  const s = ready();
+  s.skills[0].state = "lost";
+  s.memories[0].location = "forgotten";
+  s.memories[0].slotId = null;
+  s.journal = [
+    {
+      vampireId: s.vampires[0].id,
+      chronology: "1500",
+      createdAt: "2026-02-02",
+      resolutionId: s.resolutions[0].id,
+      body: "Later account",
+    },
+    {
+      vampireId: s.vampires[0].id,
+      chronology: "1400",
+      createdAt: "2026-01-01",
+      resolutionId: null,
+      body: "Earlier account",
+    },
+  ];
+  const text = journalMarkdown(s);
+  for (const expected of [
+    "### Ada",
+    creation.origin,
+    "Writing (lost",
+    "Pale eyes",
+    "Home",
+    "Forgotten",
+    "Relationship to Ada",
+    "Prompt 1, entry 1",
+    "Earlier account",
+    "Later account",
+  ])
+    assert.ok(text.includes(expected), expected);
+  assert.ok(text.indexOf("Earlier account") < text.indexOf("Later account"));
+  assert.ok(!text.includes("Place not recorded"));
+  assert.ok(!text.includes(s.vampires[0].id));
+});
+
+test("activity attribution prefers usernames and supports solo actors", () => {
+  const s = ready(),
+    userId = randomUUID();
+  s.vampires[0].playerId = userId;
+  assert.equal(
+    activityActor({ actorId: userId }, s, [
+      { id: userId, username: "Night scribe" },
+    ]),
+    "Night scribe",
+  );
+  assert.equal(activityActor({ actorId: s.vampires[0].id }, s), "Ada");
 });

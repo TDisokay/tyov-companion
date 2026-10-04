@@ -289,7 +289,7 @@ test("single-player start is disabled; room cards, settings and account fit phon
     .getByRole("heading", { name: state.game.title, exact: true })
     .boundingBox();
   const campaignActions = await page
-    .getByRole("button", { name: "Export journal" })
+    .getByRole("button", { name: "Export chronicle" })
     .locator("..")
     .boundingBox();
   expect(campaignActions!.x).toBeGreaterThan(
@@ -615,9 +615,33 @@ test("waiting rooms gate time and notes, shared mortals are selectable, guests c
   await expect(
     page.getByRole("button", { name: "Add another mortal", exact: true }),
   ).toHaveCount(0);
+  const mortalChoice = page.getByLabel("Mortal 1: use a shared character");
+  await expect(
+    mortalChoice
+      .locator("option")
+      .filter({ hasText: state.characters[0]!.description }),
+  ).toHaveCount(0);
+  await expect(
+    mortalChoice.locator("option").filter({ hasText: "introduced by" }),
+  ).toHaveCount(4);
+  await mortalChoice.selectOption(state.vampires[0]!.id);
+  await expect(page.getByLabel("Mortal 1: name", { exact: true })).toHaveValue(
+    state.vampires[0]!.name,
+  );
+  await mortalChoice.selectOption(state.characters[0]!.id);
   await page
-    .getByLabel("Mortal 1: use a shared character")
-    .selectOption(state.characters[0]!.id);
+    .getByRole("button", { name: "5. Transformation", exact: true })
+    .click();
+  const makerChoice = page.getByLabel("Use a shared immortal or vampire");
+  await makerChoice.selectOption(state.vampires[0]!.id);
+  await expect(page.getByLabel(/Immortal.*name/)).toHaveValue(
+    state.vampires[0]!.name,
+  );
+  await makerChoice.selectOption(
+    state.characters.find((c) => c.mortality === "immortal")!.id,
+  );
+  await expect(page.getByLabel(/Immortal.*name/)).toHaveValue("The Pale Abbot");
+  await page.getByRole("button", { name: "4. Mortals", exact: true }).click();
   await expect(page.getByLabel("Mortal 1: name", { exact: true })).toHaveValue(
     state.characters[0]!.name,
   );
@@ -657,4 +681,154 @@ test("signed-out multiplayer page has a sign-in hint without an error banner", a
     create.getByLabel("Enable optional Resource theft"),
   ).toBeVisible();
   await expect(create.getByLabel(/Use accelerated/)).toBeVisible();
+});
+
+test("identity editing, theft visibility, attributed notifications and chronicle export", async ({
+  page,
+}) => {
+  await session(page);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  let state = addVampire(
+    emptyGame(randomUUID(), "Updated chronicle", "epistolary"),
+    example(),
+    owner,
+    runtime,
+  );
+  state = addVampire(state, { ...example(), name: "Ada" }, guest, runtime);
+  const actor = {
+    userId: owner,
+    vampireId: state.vampires[0]!.id,
+    owner: true,
+    memberCount: 2,
+    turnOrder: state.vampires.map((v) => v.id),
+  };
+  state = executeGame(state, { kind: "start" }, actor, runtime).state;
+  state.game.revision = "1";
+  const lost = state.resources.find(
+    (r) => r.holderId === state.vampires[1]!.id,
+  )!;
+  lost.state = "lost";
+  const view = () => ({
+    state,
+    ownerId: owner,
+    members: [
+      { userId: owner, seat: 0 },
+      { userId: guest, seat: 1 },
+    ],
+    profiles: [
+      { id: owner, username: "Night scribe", avatarUrl: "", pronouns: "" },
+    ],
+  });
+  await page.route("**/api/rooms/*", async (route) => {
+    if (route.request().method() === "POST") {
+      const { command } = route.request().postDataJSON();
+      const result = executeGame(state, command, actor, runtime);
+      state = result.state;
+      state.game.revision = String(Number(state.game.revision) + 1);
+      state.logs.push({
+        id: randomUUID(),
+        gameId: state.game.id,
+        revision: state.game.revision,
+        eventIndex: 0,
+        actorId: owner,
+        kind: command.kind,
+        payload: { summary: result.summary },
+        createdAt: runtime.now(),
+      });
+    }
+    await route.fulfill({ json: view() });
+  });
+  await page.goto(`/rooms/${state.game.id}`);
+  await page
+    .getByRole("button", { name: "Edit character record", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Mara renamed");
+  await page
+    .getByLabel("Mortal background", { exact: true })
+    .fill("A revised mortal life.");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Mara renamed", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Activity notifications")).toContainText(
+    "Night scribe: Updated a vampire.",
+  );
+  await page.getByRole("button", { name: "Shared", exact: true }).click();
+  await expect(page.locator(".shared-card").first()).not.toContainText(
+    "Introduced by",
+  );
+  await expect(page.locator(".shared-card").first()).toContainText(
+    "Relationship to Mara renamed",
+  );
+  await page.getByRole("button", { name: "Prompt", exact: true }).click();
+  await page.getByRole("button", { name: "Find next prompt" }).click();
+  await page.getByRole("button", { name: "Add a trait change" }).click();
+  const change = page.getByRole("combobox", { name: "Change 1", exact: true });
+  await expect(change.locator('option[value="stealResource"]')).toHaveCount(0);
+  await change.selectOption("updateVampire");
+  await expect(page.getByLabel("Vampire name", { exact: true })).toHaveValue(
+    "Mara renamed",
+  );
+  await page
+    .getByLabel("Vampire name", { exact: true })
+    .fill("Mara of the night");
+  await page.getByLabel(/This prompt explicitly omits/).check();
+  await page
+    .getByLabel("Explain the exemption or ending")
+    .fill("The prompt changes my identity.");
+  await page.getByRole("button", { name: "2. Write" }).click();
+  await page
+    .getByLabel("Letter to the other vampires", { exact: true })
+    .fill("Friends, I have a new name.");
+  await page.getByRole("button", { name: "3. Remember" }).click();
+  await page
+    .getByLabel(
+      "I have accounted for every trait change required by this prompt.",
+    )
+    .check();
+  await page
+    .getByRole("button", { name: "Resolve prompt", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Mara of the night", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Journal", exact: true }).click();
+  await expect(page.locator(".shared-card .badge")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("Place not recorded");
+  await page
+    .getByRole("button", { name: "Read account by Mara of the night" })
+    .click();
+  await expect(page.locator(".journal-detail")).not.toContainText(
+    "Place not recorded",
+  );
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export chronicle" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("tyov-chronicle.md");
+  const stream = await download.createReadStream();
+  let exported = "";
+  for await (const chunk of stream!) exported += chunk.toString();
+  expect(exported).toContain("### Mara of the night");
+  expect(exported).toContain("Friends, I have a new name.");
+  expect(exported).toContain("### Ada");
+  state.game.rules.allowTheft = true;
+  await page.reload();
+  await page.getByRole("button", { name: "Prompt", exact: true }).click();
+  await page.getByRole("button", { name: "Find next prompt" }).click();
+  await page.getByRole("button", { name: "Add a trait change" }).click();
+  await change.selectOption("stealResource");
+  await expect(
+    page
+      .getByRole("combobox", { name: "Target", exact: true })
+      .locator(`option[value="${lost.id}"]`),
+  ).toContainText("(lost)");
+  await page.screenshot({
+    path: "artifacts/updated-theft-options.png",
+    fullPage: true,
+  });
+  expect(errors).toEqual([]);
 });

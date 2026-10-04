@@ -2,6 +2,7 @@ import type { GameSnapshot } from "../domain/types.ts";
 import type { GameCommand } from "./contracts.ts";
 import type { Actor } from "./commands.ts";
 import type { Runtime } from "./create.ts";
+import { updateVampireRecord } from "./characters.ts";
 
 export function editRecord(
   s: GameSnapshot,
@@ -55,6 +56,16 @@ export function editRecord(
   if (c.collection !== "journal" && d.text.length > 2000)
     throw new Error("Trait descriptions must be 2000 characters or fewer.");
   switch (c.collection) {
+    case "vampires": {
+      if (!existing || c.id !== c.vampireId)
+        throw new Error("Choose an existing vampire record.");
+      updateVampireRecord(s, c.id, {
+        name: d.name,
+        origin: d.text,
+        chronology: d.chronology,
+      });
+      break;
+    }
     case "skills": {
       const patch = { description: d.text, checked: d.checked, state: d.state };
       if (existing) Object.assign(existing, patch);
@@ -99,6 +110,8 @@ export function editRecord(
       break;
     }
     case "characters": {
+      if (s.characters.find((x) => x.id === c.id)?.representsVampireId)
+        throw new Error("Edit this vampire from the character record tab.");
       if (!d.name) throw new Error("Enter a character name.");
       const patch = {
         name: d.name,
