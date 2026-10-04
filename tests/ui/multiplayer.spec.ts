@@ -740,6 +740,16 @@ test("identity editing, theft visibility, attributed notifications and chronicle
     await route.fulfill({ json: view() });
   });
   await page.goto(`/rooms/${state.game.id}`);
+  const introBox = await page.locator(".character-intro").boundingBox();
+  const editBox = await page
+    .getByRole("button", { name: "Edit character record", exact: true })
+    .boundingBox();
+  expect(editBox!.x + editBox!.width).toBeGreaterThan(
+    introBox!.x + introBox!.width - 24,
+  );
+  expect(editBox!.y).toBeLessThan(
+    (await page.locator(".character-intro .lede").boundingBox())!.y,
+  );
   await page
     .getByRole("button", { name: "Edit character record", exact: true })
     .click();
@@ -768,6 +778,8 @@ test("identity editing, theft visibility, attributed notifications and chronicle
   await page.getByRole("button", { name: "Add a trait change" }).click();
   const change = page.getByRole("combobox", { name: "Change 1", exact: true });
   await expect(change.locator('option[value="stealResource"]')).toHaveCount(0);
+  await change.selectOption("takeResource");
+  await expect(page.getByText(/transfers to you immediately/)).toBeVisible();
   await change.selectOption("updateVampire");
   await expect(page.getByLabel("Vampire name", { exact: true })).toHaveValue(
     "Mara renamed",
@@ -821,6 +833,7 @@ test("identity editing, theft visibility, attributed notifications and chronicle
   await page.getByRole("button", { name: "Find next prompt" }).click();
   await page.getByRole("button", { name: "Add a trait change" }).click();
   await change.selectOption("stealResource");
+  await expect(page.getByText(/roll 1–3 to take/)).toBeVisible();
   await expect(
     page
       .getByRole("combobox", { name: "Target", exact: true })

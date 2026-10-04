@@ -232,7 +232,14 @@
     display: flex;
     justify-content: space-between;
     gap: 20px;
-    align-items: center;
+    align-items: flex-start;
+  }
+  .character-record-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 18px;
+    flex-shrink: 0;
   }
   .seal {
     width: 78px;
@@ -611,7 +618,7 @@
     margin-top: 10px;
     position: relative;
     z-index: 1;
-  } 
+  }
   .activity-feed strong {
     font-size: 12px;
     font-weight: normal;

@@ -19,9 +19,9 @@ const labels: Record<EffectInput["kind"], string> = {
   rewriteSkill: "Rewrite a Skill",
   gainResource: "Gain a Resource",
   loseResource: "Lose a Resource (or substitute a Skill)",
-  takeResource: "Take another vampire’s Resource",
+  takeResource: "Take another vampire’s Resource (no roll)",
   transferResource: "Give a Resource",
-  stealResource: "Attempt optional theft instead of Resource loss",
+  stealResource: "Risk theft instead of losing your Resource (roll d6)",
   rewriteResource: "Rewrite a Resource",
   gainMark: "Gain a Mark",
   loseMark: "Lose a Mark",
@@ -237,6 +237,19 @@ export function EffectEditor({
                 ))}
               </select>
             </label>
+            {effect.kind === "takeResource" && (
+              <p className="field-hint">
+                Use when the prompt tells you to take a Resource. It transfers
+                to you immediately; the other vampire no longer holds it.
+              </p>
+            )}
+            {effect.kind === "stealResource" && (
+              <p className="field-hint">
+                Optional substitute when a prompt tells you to lose a Resource:
+                roll 1–3 to take the chosen Resource; on 4–6 it becomes or
+                remains Lost.
+              </p>
+            )}
             {![
               "gainSkill",
               "gainResource",
