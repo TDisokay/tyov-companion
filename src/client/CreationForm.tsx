@@ -290,10 +290,7 @@ export function CreationForm({
                           )
                           .map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.name} - introduced by{" "}
-                              {snapshot.vampires.find(
-                                (v) => v.id === c.createdByVampireId,
-                              )?.name ?? "Unknown vampire"}
+                              {c.name}
                             </option>
                           ))}
                       </select>
@@ -364,10 +361,7 @@ export function CreationForm({
                     )
                     .map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name} - introduced by{" "}
-                        {snapshot.vampires.find(
-                          (v) => v.id === c.createdByVampireId,
-                        )?.name ?? "Unknown vampire"}
+                        {c.name}
                       </option>
                     ))}
                 </select>

@@ -623,7 +623,7 @@ test("waiting rooms gate time and notes, shared mortals are selectable, guests c
   ).toHaveCount(0);
   await expect(
     mortalChoice.locator("option").filter({ hasText: "introduced by" }),
-  ).toHaveCount(4);
+  ).toHaveCount(0);
   await mortalChoice.selectOption(state.vampires[0]!.id);
   await expect(page.getByLabel("Mortal 1: name", { exact: true })).toHaveValue(
     state.vampires[0]!.name,
@@ -633,6 +633,9 @@ test("waiting rooms gate time and notes, shared mortals are selectable, guests c
     .getByRole("button", { name: "5. Transformation", exact: true })
     .click();
   const makerChoice = page.getByLabel("Use a shared immortal or vampire");
+  await expect(
+    makerChoice.locator("option").filter({ hasText: "introduced by" }),
+  ).toHaveCount(0);
   await makerChoice.selectOption(state.vampires[0]!.id);
   await expect(page.getByLabel(/Immortal.*name/)).toHaveValue(
     state.vampires[0]!.name,
