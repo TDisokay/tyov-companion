@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { emptyGame, addVampire } from "../../src/application/create";
 import { executeGame } from "../../src/application/commands";
-import { example } from "../../src/client/CreationForm";
+import { example } from "../fixtures/creation";
 
 for (const width of [320, 390, 768, 1440]) {
   test(`shared attribution, navigation, first dice roll, and sign out at ${width}px`, async ({

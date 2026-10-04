@@ -2,7 +2,7 @@ import { test, expect, type Locator } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { emptyGame, addVampire } from "../../src/application/create";
 import { executeGame } from "../../src/application/commands";
-import { example } from "../../src/client/CreationForm";
+import { example } from "../fixtures/creation";
 const owner = "11111111-1111-4111-8111-111111111111",
   guest = "22222222-2222-4222-8222-222222222222";
 const runtime = {

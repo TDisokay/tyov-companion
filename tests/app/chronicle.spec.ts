@@ -1,8 +1,55 @@
 import { test, expect } from "@playwright/test";
+import { example } from "../fixtures/creation";
+
 async function create(page: import("@playwright/test").Page) {
+  const character = example();
   await page.goto("/solo");
   await page.getByRole("button", { name: "Start a chronicle" }).click();
-  await page.getByRole("button", { name: "Load an example character" }).click();
+  await expect(
+    page.getByRole("button", { name: "Load an example character" }),
+  ).toHaveCount(0);
+  await page.getByLabel("Name", { exact: true }).fill(character.name);
+  await page
+    .getByLabel("Chronicle starting date and place")
+    .fill(character.chronology);
+  await page.getByLabel("Mortal background").fill(character.origin);
+  await page.getByRole("button", { name: "2. Skills" }).click();
+  for (const [index, skill] of character.skills.entries())
+    await page.getByLabel(`Skill ${index + 1}`, { exact: true }).fill(skill);
+  await page.getByRole("button", { name: "3. Resources" }).click();
+  for (const [index, resource] of character.resources.entries()) {
+    await page
+      .getByLabel(`Resource ${index + 1}`, { exact: true })
+      .fill(resource.description);
+    if (resource.stationary)
+      await page.getByLabel("Stationary", { exact: true }).nth(index).check();
+  }
+  await page.getByRole("button", { name: "4. Mortals" }).click();
+  for (const [index, mortal] of character.mortals.entries()) {
+    await page
+      .getByLabel(`Mortal ${index + 1}: name`, { exact: true })
+      .fill(mortal.name);
+    await page
+      .getByLabel("Relationship and Description", { exact: true })
+      .nth(index)
+      .fill(mortal.description);
+  }
+  await page.getByRole("button", { name: "5. Transformation" }).click();
+  await page.getByLabel(/Immortal.*name/).fill(character.immortal.name);
+  await page
+    .getByLabel("Description", { exact: true })
+    .fill(character.immortal.description);
+  await page.getByLabel("Your Mark").fill(character.mark);
+  await page.getByLabel("How you conceal it").fill(character.concealment);
+  await page.getByRole("button", { name: "6. Memories" }).click();
+  for (const [index, memory] of character.memories.entries()) {
+    await page
+      .getByLabel(`Memory ${index + 1}: theme`, { exact: true })
+      .fill(memory.theme);
+    await page
+      .getByLabel(`Experience ${index + 1}`, { exact: true })
+      .fill(memory.experience);
+  }
   await expect(
     page.getByRole("button", { name: "6. Memories" }),
   ).toHaveAttribute("aria-pressed", "true");
