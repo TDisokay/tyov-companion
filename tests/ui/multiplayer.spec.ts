@@ -623,7 +623,7 @@ test("waiting rooms gate time and notes, shared mortals are selectable, guests c
   ).toHaveCount(0);
   await expect(
     mortalChoice.locator("option").filter({ hasText: "introduced by" }),
-  ).toHaveCount(4);
+  ).toHaveCount(0);
   await mortalChoice.selectOption(state.vampires[0]!.id);
   await expect(page.getByLabel("Mortal 1: name", { exact: true })).toHaveValue(
     state.vampires[0]!.name,
@@ -633,6 +633,9 @@ test("waiting rooms gate time and notes, shared mortals are selectable, guests c
     .getByRole("button", { name: "5. Transformation", exact: true })
     .click();
   const makerChoice = page.getByLabel("Use a shared immortal or vampire");
+  await expect(
+    makerChoice.locator("option").filter({ hasText: "introduced by" }),
+  ).toHaveCount(0);
   await makerChoice.selectOption(state.vampires[0]!.id);
   await expect(page.getByLabel(/Immortal.*name/)).toHaveValue(
     state.vampires[0]!.name,
@@ -740,6 +743,16 @@ test("identity editing, theft visibility, attributed notifications and chronicle
     await route.fulfill({ json: view() });
   });
   await page.goto(`/rooms/${state.game.id}`);
+  const introBox = await page.locator(".character-intro").boundingBox();
+  const editBox = await page
+    .getByRole("button", { name: "Edit character record", exact: true })
+    .boundingBox();
+  expect(editBox!.x + editBox!.width).toBeGreaterThan(
+    introBox!.x + introBox!.width - 24,
+  );
+  expect(editBox!.y).toBeLessThan(
+    (await page.locator(".character-intro .lede").boundingBox())!.y,
+  );
   await page
     .getByRole("button", { name: "Edit character record", exact: true })
     .click();
@@ -768,6 +781,8 @@ test("identity editing, theft visibility, attributed notifications and chronicle
   await page.getByRole("button", { name: "Add a trait change" }).click();
   const change = page.getByRole("combobox", { name: "Change 1", exact: true });
   await expect(change.locator('option[value="stealResource"]')).toHaveCount(0);
+  await change.selectOption("takeResource");
+  await expect(page.getByText(/transfers to you immediately/)).toBeVisible();
   await change.selectOption("updateVampire");
   await expect(page.getByLabel("Vampire name", { exact: true })).toHaveValue(
     "Mara renamed",
@@ -821,6 +836,7 @@ test("identity editing, theft visibility, attributed notifications and chronicle
   await page.getByRole("button", { name: "Find next prompt" }).click();
   await page.getByRole("button", { name: "Add a trait change" }).click();
   await change.selectOption("stealResource");
+  await expect(page.getByText(/roll 1–3 to take/)).toBeVisible();
   await expect(
     page
       .getByRole("combobox", { name: "Target", exact: true })

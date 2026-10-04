@@ -81,20 +81,22 @@ export function CharacterRecord({
         <div>
           <p className="eyebrow">The character record</p>
           <h1>{vampire.name}</h1>
-          <RecordActions
-            collection="vampires"
-            vampireId={vampireId}
-            id={vampireId}
-          />
           <p className="lede">{vampire.origin}</p>
           {vampire.chronology && (
             <p className="field-hint">Chronicle began: {vampire.chronology}</p>
           )}
         </div>
-        <div className="seal" aria-hidden="true">
-          {vampire.name.charAt(0)}
-          <br />
-          <span>{vampire.name.split(" ").at(-1)?.charAt(0)}</span>
+        <div className="character-record-actions">
+          <RecordActions
+            collection="vampires"
+            vampireId={vampireId}
+            id={vampireId}
+          />
+          <div className="seal" aria-hidden="true">
+            {vampire.name.charAt(0)}
+            <br />
+            <span>{vampire.name.split(" ").at(-1)?.charAt(0)}</span>
+          </div>
         </div>
       </div>
       <dl className="stat-strip">
