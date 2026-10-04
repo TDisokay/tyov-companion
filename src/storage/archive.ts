@@ -262,27 +262,87 @@ export function archive(s: GameSnapshot): SoloSave {
     snapshot: s,
   };
 }
+/** Human-readable chronicle; the JSON save remains the complete importable backup. */
 export function journalMarkdown(s: GameSnapshot) {
-  return (
-    `# ${s.game.title}\n\n` +
-    s.journal
-      .map(
-        (j) =>
-          `## ${s.vampires.find((v) => v.id === j.vampireId)?.name ?? "Unknown author"} — ${j.chronology || "Story date not recorded"}\n\n${j.region || "Place not recorded"} · ${j.chronology || "Story time not recorded"}\n\n${j.body}\n`,
-      )
-      .join("\n") +
-    "\n# Memories and Experiences\n\n" +
-    s.memories
-      .map(
-        (m) =>
-          `## ${m.theme} (${m.location})\n\n` +
-          s.experiences
-            .filter((e) => e.memoryId === m.id)
-            .map((e) => `- ${e.state === "lost" ? "[Lost] " : ""}${e.text}`)
-            .join("\n"),
-      )
-      .join("\n\n")
-  );
+  const name = (id: string) =>
+    s.vampires.find((v) => v.id === id)?.name ?? "Unknown vampire";
+  const lines = [
+    `# ${s.game.title}`,
+    "",
+    `Mode: ${s.game.mode} | Status: ${s.game.status}`,
+  ];
+  if (s.game.chronology) lines.push(`Story date: ${s.game.chronology}`);
+  lines.push("", "## Character records");
+  for (const v of s.vampires) {
+    lines.push("", `### ${v.name}`, "", v.origin);
+    if (v.chronology) lines.push("", `Chronicle began: ${v.chronology}`);
+    lines.push("", `Status: ${v.status} | Current prompt: ${v.currentPrompt}`);
+    if (v.endingReason) lines.push("", `Ending: ${v.endingReason}`);
+    lines.push("", "#### Skills", "");
+    for (const x of s.skills.filter((x) => x.vampireId === v.id))
+      lines.push(
+        `- ${x.description} (${x.state}${x.checked ? "; checked" : "; unchecked"})`,
+      );
+    lines.push("", "#### Marks", "");
+    for (const x of s.marks.filter((x) => x.vampireId === v.id))
+      lines.push(
+        `- ${x.description} (${x.state})${x.concealment ? `; concealment: ${x.concealment}` : ""}`,
+      );
+    lines.push("", "#### Resources", "");
+    for (const x of s.resources.filter((x) => x.holderId === v.id))
+      lines.push(
+        `- ${x.description} (${x.state}; ${x.stationary ? "stationary" : "portable"}${x.kind !== "ordinary" ? `; ${x.kind.replaceAll("_", " ")}` : ""})`,
+      );
+    lines.push("", "#### Memories and Experiences");
+    for (const m of s.memories.filter((m) => m.vampireId === v.id)) {
+      const container = s.resources.find((r) => r.id === m.containerId);
+      const location =
+        m.location === "mind"
+          ? "Remembered"
+          : m.location === "diary"
+            ? "In a Diary"
+            : m.location === "permanent"
+              ? "Permanent"
+              : "Forgotten";
+      lines.push("", `##### ${m.theme} (${location})`, "");
+      if (container)
+        lines.push(
+          `Stored in: ${container.description}; held by ${name(container.holderId)}`,
+          "",
+        );
+      for (const e of s.experiences
+        .filter((e) => e.memoryId === m.id)
+        .sort((a, b) => a.ordinal - b.ordinal))
+        lines.push(`- ${e.state === "lost" ? "[Lost] " : ""}${e.text}`);
+    }
+  }
+  lines.push("", "## Characters and relationships");
+  for (const c of s.characters) {
+    lines.push("", `### ${c.name} (${c.mortality}; ${c.status})`, "");
+    const relationships = s.relationships.filter((r) => r.characterId === c.id);
+    if (!relationships.some((r) => r.description === c.description))
+      lines.push(c.description, "");
+    for (const r of relationships)
+      lines.push(`- Relationship to ${name(r.vampireId)}: ${r.description}`);
+  }
+  lines.push("", "## Journal");
+  if (!s.journal.length) lines.push("", "No journal entries recorded.");
+  for (const j of [...s.journal].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt),
+  )) {
+    const resolution = s.resolutions.find((r) => r.id === j.resolutionId);
+    lines.push(
+      "",
+      `### ${name(j.vampireId)}${j.chronology ? ` - ${j.chronology}` : ""}`,
+      "",
+      resolution
+        ? `Prompt ${resolution.prompt.number}, entry ${resolution.prompt.tier}`
+        : "Freeform account",
+      "",
+      j.body,
+    );
+  }
+  return lines.join("\n") + "\n";
 }
 export function download(
   name: string,

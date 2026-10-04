@@ -28,6 +28,7 @@ const labels: Record<EffectInput["kind"], string> = {
   rewriteMark: "Rewrite a Mark",
   gainCharacter: "Create a Character",
   updateCharacter: "Update a Character",
+  updateVampire: "Update your character record",
   loseCharacter: "Lose a Character",
   killCharacter: "Kill a Character",
   forgetMemory: "Forget a Memory",
@@ -106,12 +107,15 @@ export function EffectEditor({
       return current.resources
         .filter(
           (x) =>
-            x.state === "active" &&
+            (x.state === "active" || kind === "stealResource") &&
             (kind === "takeResource" || kind === "stealResource"
               ? x.holderId !== vampireId
               : x.holderId === vampireId),
         )
-        .map((x) => ({ id: x.id, label: x.description }));
+        .map((x) => ({
+          id: x.id,
+          label: `${x.description} - ${current.vampires.find((v) => v.id === x.holderId)?.name ?? "Unknown vampire"} (${x.state})`,
+        }));
     if (kind.includes("Mark"))
       return current.marks
         .filter((x) => x.vampireId === vampireId && x.state === "active")
@@ -182,6 +186,18 @@ export function EffectEditor({
                         ? Effect.parse({
                             kind: e.target.value,
                             id: crypto.randomUUID(),
+                            ...(e.target.value === "updateVampire"
+                              ? (() => {
+                                  const v = (stages?.[i] ?? s).vampires.find(
+                                    (v) => v.id === vampireId,
+                                  )!;
+                                  return {
+                                    name: v.name,
+                                    text: v.origin,
+                                    chronology: v.chronology,
+                                  };
+                                })()
+                              : {}),
                           })
                         : x,
                     ),
@@ -200,7 +216,11 @@ export function EffectEditor({
                 ].map((group) => (
                   <optgroup
                     key={group}
-                    label={group === "Vampire" ? "Ending" : group + " changes"}
+                    label={
+                      group === "Vampire"
+                        ? "Your character record"
+                        : group + " changes"
+                    }
                   >
                     {effectKinds
                       .filter(
@@ -224,6 +244,7 @@ export function EffectEditor({
               "gainCharacter",
               "addSlot",
               "endVampire",
+              "updateVampire",
             ].includes(effect.kind) && (
               <label>
                 Target
@@ -293,6 +314,7 @@ export function EffectEditor({
               "rewriteExperience",
               "addSlot",
               "endVampire",
+              "updateVampire",
             ].includes(effect.kind) && (
               <label>
                 Description / changed text
@@ -304,6 +326,29 @@ export function EffectEditor({
                   onChange={(e) => update(i, { text: e.target.value })}
                 />
               </label>
+            )}
+            {effect.kind === "updateVampire" && (
+              <>
+                <label>
+                  Vampire name
+                  <input
+                    maxLength={200}
+                    value={effect.name}
+                    onChange={(e) => update(i, { name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Chronicle starting date and place
+                  <input
+                    maxLength={200}
+                    value={effect.chronology}
+                    onChange={(e) => update(i, { chronology: e.target.value })}
+                  />
+                </label>
+                <p className="field-hint">
+                  Description / changed text updates your mortal background.
+                </p>
+              </>
             )}
             {["gainMark", "rewriteMark"].includes(effect.kind) && (
               <label>

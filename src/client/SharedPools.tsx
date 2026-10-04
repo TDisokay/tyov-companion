@@ -78,7 +78,7 @@ export function SharedPools({
           />
         </label>
         <label>
-          {kind === "characters" ? "Related to / introduced by" : "Held by"}
+          {kind === "characters" ? "Related to" : "Held by"}
           <select
             value={vampireId}
             onChange={(e) => setVampireId(e.target.value)}
@@ -106,9 +106,6 @@ export function SharedPools({
                       {c.mortality} · {c.status}
                     </Badge>
                   </div>
-                  <p className="field-hint">
-                    Introduced by {name(c.createdByVampireId)}
-                  </p>
                   {!links.some((r) => r.description === c.description) && (
                     <p>{c.description}</p>
                   )}
@@ -123,9 +120,11 @@ export function SharedPools({
                   {!links.length && <p>No relationships recorded.</p>}
                   <div className="card-actions">
                     <RecordActions
-                      collection="characters"
-                      vampireId={c.createdByVampireId}
-                      id={c.id}
+                      collection={
+                        c.representsVampireId ? "vampires" : "characters"
+                      }
+                      vampireId={c.representsVampireId ?? c.createdByVampireId}
+                      id={c.representsVampireId ?? c.id}
                     />
                   </div>
                 </article>

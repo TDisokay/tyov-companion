@@ -19,7 +19,11 @@ export const Creation = z
       )
       .min(3)
       .max(12),
-    immortal: z.object({ name: text.max(200), description: text }),
+    immortal: z.object({
+      name: text.max(200),
+      description: text,
+      characterId: z.string().uuid().optional(),
+    }),
     mark: text,
     concealment: z.string().max(2000),
     memories: z
@@ -48,6 +52,7 @@ export const effectKinds = [
   "rewriteMark",
   "gainCharacter",
   "updateCharacter",
+  "updateVampire",
   "loseCharacter",
   "killCharacter",
   "forgetMemory",
@@ -68,6 +73,7 @@ export const Effect = z
     recipientId: z.string().uuid().optional(),
     text: z.string().max(2000).default(""),
     name: z.string().max(200).default(""),
+    chronology: z.string().max(200).default(""),
     stationary: z.boolean().default(false),
     mortality: z.enum(["mortal", "immortal"]).default("mortal"),
     status: z.enum(["alive", "dead", "lost", "converted"]).default("alive"),
@@ -94,6 +100,7 @@ export const Command = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("saveRecord"),
       collection: z.enum([
+        "vampires",
         "memories",
         "skills",
         "marks",
@@ -107,6 +114,7 @@ export const Command = z.discriminatedUnion("kind", [
         .object({
           text: text.max(20000),
           name: z.string().trim().max(200).default(""),
+          chronology: z.string().max(200).default(""),
           concealment: z.string().max(2000).default(""),
           checked: z.boolean().default(false),
           stationary: z.boolean().default(false),

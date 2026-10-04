@@ -4,6 +4,7 @@ import {
   validateMemoryState,
 } from "../domain/engine/index.ts";
 import { Creation, type CreationInput } from "./contracts.ts";
+import { creationCharacters } from "./characters.ts";
 export interface Runtime {
   id: () => UUID;
   now: () => string;
@@ -104,19 +105,27 @@ export function addVampire(
     { ...c.immortal, mortality: "immortal" as const },
   ].forEach((person) => {
     if ("characterId" in person && person.characterId) {
-      const shared = s.characters.find(
-        (x) =>
-          x.id === person.characterId &&
-          x.mortality === "mortal" &&
-          x.status === "alive",
+      const candidate = creationCharacters(input, person.mortality).find(
+        (x) => x.id === person.characterId,
       );
-      if (!shared) throw new Error("Choose an available shared mortal.");
+      if (input.game.mode === "solo" || !candidate)
+        throw new Error("Choose an available shared character.");
+      let shared = s.characters.find(
+        (x) =>
+          x.id === candidate.id ||
+          (candidate.representsVampireId &&
+            x.representsVampireId === candidate.representsVampireId),
+      );
+      if (!shared) {
+        shared = { ...candidate, id: r.id() };
+        s.characters.push(shared);
+      }
       if (
         s.relationships.some(
           (x) => x.characterId === shared.id && x.vampireId === id,
         )
       )
-        throw new Error("Choose each shared mortal only once.");
+        throw new Error("Choose each shared character only once.");
       s.relationships.push({
         ...base,
         characterId: shared.id,

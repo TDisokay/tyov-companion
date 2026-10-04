@@ -967,6 +967,7 @@
 }
 .activity-toast span {
   flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .effect-row {
@@ -978,6 +979,16 @@
   text-overflow: ellipsis;
 }
 @media (max-width: 700px) {
+  .activity-notifications {
+    position: static;
+    width: 100%;
+  }
+  .activity-toast {
+    flex-wrap: wrap;
+  }
+  .activity-toast span {
+    flex-basis: 100%;
+  }
   .traits-grid {
     grid-template-columns: minmax(0, 1fr);
   }

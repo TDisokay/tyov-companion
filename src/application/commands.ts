@@ -12,6 +12,7 @@ import { placementActions } from "../components/prompts/model.ts";
 import { Command, type GameCommand, type EffectInput } from "./contracts.ts";
 import { addVampire, type Runtime } from "./create.ts";
 import { editRecord } from "./records.ts";
+import { updateVampireRecord } from "./characters.ts";
 export interface Actor {
   userId: UUID | null;
   vampireId: UUID | null;
@@ -248,17 +249,39 @@ export function executeGame(
         break;
       case "takeResource":
       case "stealResource": {
+        if (e.kind === "stealResource" && !s.game.rules.allowTheft)
+          throw new Error("Optional theft is not enabled.");
         const x = s.resources.find(
           (x) =>
-            x.id === e.targetId && x.holderId !== vid && x.state === "active",
+            x.id === e.targetId &&
+            x.holderId !== vid &&
+            (x.state === "active" || e.kind === "stealResource"),
         );
         if (!x) throw new Error("Choose another vampire’s available Resource.");
         const prior = x.holderId;
         if (e.kind === "stealResource") {
-          if (!s.game.rules.allowTheft)
-            throw new Error("Optional theft is not enabled.");
           const die = r.integer(1, 6);
           details.theftDie = die;
+          if (x.state === "lost") {
+            if (die <= 3) {
+              x.state = "active";
+              x.holderId = vid;
+              // Lost contents stay forgotten; recovering the object does not restore Memories.
+              if (x.kind === "diary") {
+                s.resources = s.resources.map((resource) =>
+                  resource.id === x.id
+                    ? {
+                        ...resource,
+                        kind: "ordinary",
+                        memoryCapacity: null,
+                        ruleReference: null,
+                      }
+                    : resource,
+                );
+              }
+            }
+            break;
+          }
           s = applyMemoryActions(s, prior, [
             die <= 3
               ? { kind: "transferResource", resourceId: x.id, recipientId: vid }
@@ -326,7 +349,10 @@ export function executeGame(
       }
       case "updateCharacter": {
         const x = s.characters.find((x) => x.id === e.targetId);
-        if (!x) throw new Error("Choose a shared Character.");
+        if (!x || x.representsVampireId)
+          throw new Error(
+            "Choose a supporting Character. Use Update your character record for your vampire.",
+          );
         x.description = prose();
         if (e.name.trim()) x.name = e.name;
         x.mortality = e.mortality;
@@ -344,6 +370,13 @@ export function executeGame(
           });
         break;
       }
+      case "updateVampire":
+        updateVampireRecord(s, vid, {
+          name: e.name,
+          origin: prose(),
+          chronology: e.chronology,
+        });
+        break;
       case "forgetMemory":
       case "permanentMemory": {
         memory([

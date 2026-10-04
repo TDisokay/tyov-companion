@@ -30,7 +30,7 @@ import {
   clearDraft,
 } from "../storage/local";
 import { previewResolutionEffects } from "../application/preview";
-import { isChronicleActivity } from "../application/activity";
+import { activityActor, isChronicleActivity } from "../application/activity";
 import { archive, download, journalMarkdown } from "../storage/archive";
 type Page = "record" | "prompt" | "journal" | "room" | "shared" | "activity";
 interface RoomResponse {
@@ -259,19 +259,19 @@ export function GameClient({
         ...old,
         ...additions.map((log) => ({
           id: log.id,
-          text: String(log.payload.summary ?? log.kind),
+          text: `${activityActor(log, state, meta?.profiles)}: ${String(log.payload.summary ?? log.kind)}`,
         })),
       ].slice(-5),
     );
     if (page !== "activity") setUnread((n) => n + additions.length);
-  }, [state, page]);
+  }, [state, page, meta?.profiles]);
   async function exportJournal() {
     try {
       const full =
         mode === "room"
           ? ((await api(`/api/rooms/${id}`)).state as GameSnapshot)
           : state!;
-      download("tyov-journal.md", journalMarkdown(full), "text/markdown");
+      download("tyov-chronicle.md", journalMarkdown(full), "text/markdown");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Export failed.");
     }
@@ -394,7 +394,7 @@ export function GameClient({
       );
       return {
         id: log.id,
-        actor: profile?.username ?? vampire?.name ?? "Room",
+        actor: activityActor(log, state, meta?.profiles),
         avatarUrl: profile?.avatarUrl,
         description: String(log.payload.summary ?? log.kind),
         timeLabel: new Date(log.createdAt).toLocaleString(),
@@ -418,7 +418,7 @@ export function GameClient({
           <div className="flex flex-wrap gap-2">
             <IconButton
               icon="download"
-              label="Export journal"
+              label="Export chronicle"
               variant="primary"
               onClick={() => void exportJournal()}
             />
